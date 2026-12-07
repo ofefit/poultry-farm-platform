@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6b4f">
+<title>Poultry Farm Platform</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#f5f5f0;--surface:#fff;--ink:#1d1f1c;--muted:#5d6259;--line:#d9dad2;--accent:#2f6b4f;--accent-ink:#fff;--bad:#a4332a;--bad-soft:#f7e3e0;--ok-soft:#e3efe8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--accent);color:var(--accent-ink);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0}
+header .who{font-size:13px;opacity:.9}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:11px 16px;min-height:44px}
+.btn.secondary{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.btn.link{background:none;border:0;color:var(--accent-ink);text-decoration:underline;padding:0;min-height:0}
+main{max-width:720px;margin:0 auto;padding:16px}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:14px;padding-bottom:4px}
+nav.tabs button{flex:0 0 auto;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:40px}
+nav.tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.card h2{font-size:17px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:420px){.grid{grid-template-columns:1fr}}
+label{display:flex;flex-direction:column;gap:5px;font-size:14px;color:var(--muted)}
+input,select,textarea{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;width:100%}
+textarea{min-height:70px}
+.full{grid-column:1/-1}
+.actions{margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.msg{font-size:14px;padding:10px 12px;border-radius:8px;margin-top:12px;display:none}
+.msg.show{display:block}
+.msg.ok{background:var(--ok-soft);color:var(--accent)}
+.msg.err{background:var(--bad-soft);color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.table-wrap{overflow-x:auto}
+.hidden{display:none !important}
+#login{max-width:380px;margin:48px auto;padding:0 16px}
+.muted{color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Poultry Farm</h1>
+  <div class="who" id="who"></div>
+  <button class="btn secondary hidden" id="signout" type="button">Sign out</button>
+</header>
+
+<!-- Login -->
+<section id="login" class="hidden">
+  <div class="card">
+    <h2>Sign in</h2>
+    <form id="loginForm">
+      <div class="grid">
+        <label class="full">Email<input type="email" id="email" autocomplete="username" required></label>
+        <label class="full">Password<input type="password" id="password" autocomplete="current-password" required></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Sign in</button></div>
+      <div class="msg err" id="loginMsg"></div>
+    </form>
+    <p class="muted">Accounts are created by the system administrator.</p>
+  </div>
+</section>
+
+<!-- App -->
+<main id="app" class="hidden">
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="daily" aria-selected="true">Daily check</button>
+    <button role="tab" data-tab="mortality" aria-selected="false">Mortality</button>
+    <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
+    <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
+    <button role="tab" data-tab="today" aria-selected="false">Today</button>
+  </nav>
+
+  <!-- Daily check -->
+  <section class="card" data-panel="daily">
+    <h2>Daily check (temperature, feed, water)</h2>
+    <form data-form="daily">
+      <div class="grid">
+        <label>Date<input type="date" name="record_date" required></label>
+        <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Temperature morning (°C)<input type="number" step="0.1" name="temp_am_c" inputmode="decimal"></label>
+        <label>Temperature late afternoon (°C)<input type="number" step="0.1" name="temp_pm_c" inputmode="decimal"></label>
+        <label>Feed used (kg)<input type="number" step="0.01" min="0" name="feed_kg" inputmode="decimal"></label>
+        <label>Feed type<select name="feed_type">
+          <option value="">Select</option>
+          <option>Starter</option><option>Grower</option><option>Finisher</option><option>Layer mash</option><option>Pre-layer</option>
+        </select></label>
+        <label>Water used (litres)<input type="number" step="0.01" min="0" name="water_l" inputmode="decimal"></label>
+        <label class="full">Notes<textarea name="notes"></textarea></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save daily check</button></div>
+      <div class="msg" data-msg></div>
+    </form>
+  </section>
+
+  <!-- Mortality -->
+  <section class="card hidden" data-panel="mortality">
+    <h2>Mortality</h2>
+    <form data-form="mortality">
+      <div class="grid">
+        <label>Date<input type="date" name="record_date" required></label>
+        <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Birds dead<input type="number" min="0" step="1" name="deaths" required inputmode="numeric"></label>
+        <label>Cause<select name="cause">
+          <option>Unknown</option><option>Disease</option><option>Heat</option><option>Injury</option><option>Culled</option><option>Other</option>
+        </select></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save mortality</button></div>
+      <div class="msg" data-msg></div>
+    </form>
+  </section>
+
+  <!-- Eggs -->
+  <section class="card hidden" data-panel="eggs">
+    <h2>Egg collection</h2>
+    <form data-form="eggs">
+      <div class="grid">
+        <label>Date<input type="date" name="record_date" required></label>
+        <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Total eggs collected<input type="number" min="0" step="1" name="total_eggs" required inputmode="numeric"></label>
+        <label>Full crates (30 each)<input type="number" min="0" step="1" name="full_crates" inputmode="numeric"></label>
+        <label>Loose eggs<input type="number" min="0" step="1" name="loose_eggs" inputmode="numeric"></label>
+        <label>Cracked<input type="number" min="0" step="1" name="cracked" inputmode="numeric"></label>
+        <label>Dirty<input type="number" min="0" step="1" name="dirty" inputmode="numeric"></label>
+        <label>Small<input type="number" min="0" step="1" name="small" inputmode="numeric"></label>
+        <label>Rejects<input type="number" min="0" step="1" name="rejects" inputmode="numeric"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save eggs</button></div>
+      <div class="msg" data-msg></div>
+    </form>
+  </section>
+
+  <!-- Medicine -->
+  <section class="card hidden" data-panel="medicine">
+    <h2>Medicine, vaccine or antibiotic given</h2>
+    <form data-form="medicine">
+      <div class="grid">
+        <label>Date<input type="date" name="given_on" required></label>
+        <label>Time<input type="time" name="given_time"></label>
+        <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Medicine<select name="medicine_id" class="medicineSelect" required></select></label>
+        <label>Quantity<input type="number" min="0" step="0.01" name="quantity" required inputmode="decimal"></label>
+        <label>Unit<input type="text" name="unit" placeholder="ml, g, doses" required></label>
+        <label>Lot number<input type="text" name="lot_number"></label>
+        <label>Expiry date<input type="date" name="expiry_date"></label>
+      </div>
+      <p class="muted">Eggs and birds from this coop cannot be sold until the withdrawal period set for this medicine has passed.</p>
+      <div class="actions"><button class="btn" type="submit">Save medicine record</button></div>
+      <div class="msg" data-msg></div>
+    </form>
+  </section>
+
+  <!-- Today -->
+  <section class="card hidden" data-panel="today">
+    <h2>Recent daily summary</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Coop</th><th>Temp AM</th><th>Temp PM</th><th>Feed kg</th><th>Water L</th><th>Deaths</th><th>Eggs</th></tr></thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+    <p class="muted" id="summaryEmpty"></p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  const { createClient } = window.supabase;
+  const client = createClient(FARM_CONFIG.supabaseUrl, FARM_CONFIG.supabaseKey);
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const todayISO = () => new Date().toISOString().slice(0, 10);
+
+  let profile = null;
+  let coops = [];
+  let medicines = [];
+
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+
+  function flash(box, text, ok) {
+    box.textContent = text;
+    box.className = 'msg show ' + (ok ? 'ok' : 'err');
+  }
+
+  // Turn empty number fields into null so the database accepts them.
+  function cleanPayload(form) {
+    const data = {};
+    new FormData(form).forEach((value, key) => {
+      data[key] = value === '' ? null : value;
+    });
+    return data;
+  }
+
+  function friendly(error) {
+    const text = (error && error.message) || 'Something went wrong.';
+    if (text.includes('duplicate key')) return 'A record for this coop and date already exists. Ask a manager to correct it.';
+    if (text.includes('row-level security')) return 'Your account is not allowed to do that.';
+    return text;
+  }
+
+  async function loadReference() {
+    const [c, m] = await Promise.all([
+      client.from('coops').select('id, code, name').eq('active', true).order('id'),
+      client.from('medicines').select('id, name, kind, unit, withdrawal_days').eq('active', true).order('name')
+    ]);
+    if (c.error) throw c.error;
+    if (m.error) throw m.error;
+    coops = c.data;
+    medicines = m.data;
+
+    $$('.coopSelect').forEach(sel => {
+      sel.innerHTML = '';
+      coops.forEach(c => sel.add(new Option(c.code + ' · ' + (c.name || ''), c.id)));
+    });
+    $$('.medicineSelect').forEach(sel => {
+      sel.innerHTML = '';
+      sel.add(new Option('Select medicine', ''));
+      medicines.forEach(m => sel.add(new Option(m.name + ' (' + m.kind + ')', m.id)));
+    });
+  }
+
+  async function startSession(session) {
+    const { data, error } = await client
+      .from('profiles').select('full_name, role, active').eq('id', session.user.id).single();
+    if (error || !data || !data.active) {
+      await client.auth.signOut();
+      flash($('#loginMsg'), 'This login has no active profile. Ask the administrator to set it up.', false);
+      show($('#login'), true);
+      return;
+    }
+    profile = data;
+    $('#who').textContent = profile.full_name + ' · ' + profile.role;
+    show($('#signout'), true);
+    show($('#login'), false);
+    show($('#app'), true);
+    $$('input[name="record_date"], input[name="given_on"]').forEach(i => { i.value = todayISO(); });
+    await loadReference();
+    await loadSummary();
+  }
+
+  async function loadSummary() {
+    const { data, error } = await client
+      .from('v_daily_summary').select('*')
+      .order('record_date', { ascending: false }).limit(60);
+    const body = $('#summaryBody');
+    body.innerHTML = '';
+    if (error) { $('#summaryEmpty').textContent = friendly(error); return; }
+    $('#summaryEmpty').textContent = data.length ? '' : 'No daily records yet.';
+    data.forEach(r => {
+      const tr = document.createElement('tr');
+      [r.record_date, r.coop, r.temp_am_c, r.temp_pm_c, r.feed_kg, r.water_l, r.deaths, r.eggs]
+        .forEach(v => { const td = document.createElement('td'); td.textContent = v ?? ''; tr.appendChild(td); });
+      body.appendChild(tr);
+    });
+  }
+
+  // Form submit handlers
+  const tableFor = {
+    daily: 'daily_checks',
+    mortality: 'mortality',
+    eggs: 'egg_collections',
+    medicine: 'medicine_doses'
+  };
+
+  $$('form[data-form]').forEach(form => {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const kind = form.dataset.form;
+      const msg = $('[data-msg]', form);
+      const payload = cleanPayload(form);
+      const btn = $('button[type="submit"]', form);
+      btn.disabled = true;
+      const { error } = await client.from(tableFor[kind]).insert(payload);
+      btn.disabled = false;
+      if (error) { flash(msg, friendly(error), false); return; }
+      flash(msg, 'Saved.', true);
+      form.reset();
+      $$('input[name="record_date"], input[name="given_on"]', form).forEach(i => { i.value = todayISO(); });
+      await loadSummary();
+    });
+  });
+
+  // Tabs
+  $$('nav.tabs button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab;
+      $$('nav.tabs button').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      $$('[data-panel]').forEach(p => show(p, p.dataset.panel === tab));
+      if (tab === 'today') loadSummary();
+    });
+  });
+
+  // Sign in / out
+  $('#loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('button[type="submit"]', e.target);
+    btn.disabled = true;
+    const { data, error } = await client.auth.signInWithPassword({
+      email: $('#email').value.trim(),
+      password: $('#password').value
+    });
+    btn.disabled = false;
+    if (error) { flash($('#loginMsg'), 'Email or password is not correct.', false); return; }
+    $('#password').value = '';
+    await startSession(data.session);
+  });
+
+  $('#signout').addEventListener('click', async () => {
+    await client.auth.signOut();
+    location.reload();
+  });
+
+  // Start
+  (async function init() {
+    const { data } = await client.auth.getSession();
+    if (data.session) {
+      await startSession(data.session);
+    } else {
+      show($('#login'), true);
+    }
+  })();
+})();
+</script>
+</body>
+</html>
