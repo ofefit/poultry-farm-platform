@@ -16,8 +16,8 @@ header .who{font-size:13px;opacity:.9}
 button{font:inherit;cursor:pointer}
 .btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:11px 16px;min-height:44px}
 .btn.secondary{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
-.btn.link{background:none;border:0;color:var(--accent-ink);text-decoration:underline;padding:0;min-height:0}
 main{max-width:720px;margin:0 auto;padding:16px}
+#syncBar{max-width:720px;margin:12px auto 0;padding:0 16px}
 nav.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:14px;padding-bottom:4px}
 nav.tabs button{flex:0 0 auto;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:40px}
 nav.tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -51,6 +51,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <button class="btn secondary hidden" id="signout" type="button">Sign out</button>
 </header>
 
+<div id="syncBar" class="hidden" role="status"></div>
+
 <!-- Login -->
 <section id="login" class="hidden">
   <div class="card">
@@ -77,6 +79,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="today" aria-selected="false">Today</button>
     <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
+    <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
   </nav>
 
   <!-- Daily check -->
@@ -141,7 +144,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     </form>
   </section>
 
-  <!-- Medicine -->
+  <!-- Medicine given -->
   <section class="card hidden" data-panel="medicine">
     <h2>Medicine, vaccine or antibiotic given</h2>
     <form data-form="medicine">
@@ -220,6 +223,32 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       </table>
     </div>
   </section>
+
+  <!-- Medicine list (managers and admins) -->
+  <section class="card hidden" data-panel="medicine-list" data-manager-only>
+    <h2>Add a medicine, vaccine or antibiotic</h2>
+    <form data-form="new-medicine">
+      <div class="grid">
+        <label>Name<input type="text" name="name" required></label>
+        <label>Kind<select name="kind" required>
+          <option value="vaccine">Vaccine</option><option value="antibiotic">Antibiotic</option><option value="medicine">Medicine</option>
+        </select></label>
+        <label>Unit<input type="text" name="unit" placeholder="ml, g, doses" required></label>
+        <label>Withdrawal period (days)<input type="number" min="0" step="1" name="withdrawal_days" required inputmode="numeric"></label>
+      </div>
+      <p class="muted">Take the withdrawal period from the product label. Eggs and birds cannot be sold until it has passed.</p>
+      <div class="actions"><button class="btn" type="submit">Save medicine</button></div>
+      <div class="msg" data-msg></div>
+    </form>
+    <h2 style="margin-top:20px">Medicines</h2>
+    <div class="msg" id="medicineMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Kind</th><th>Unit</th><th>Withdrawal days</th><th></th></tr></thead>
+        <tbody id="medicineBody"></tbody>
+      </table>
+    </div>
+  </section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
@@ -232,6 +261,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const todayISO = () => new Date().toISOString().slice(0, 10);
+  const QUEUE_KEY = 'farm_queue';
 
   let profile = null;
   let coops = [];
@@ -246,6 +276,21 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     box.className = 'msg show ' + (ok ? 'ok' : 'err');
   }
 
+  function cell(text) {
+    const td = document.createElement('td');
+    td.textContent = text ?? '';
+    return td;
+  }
+
+  function button(label, onClick) {
+    const btn = document.createElement('button');
+    btn.className = 'btn secondary';
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
   // Turn empty number fields into null so the database accepts them.
   function cleanPayload(form) {
     const data = {};
@@ -255,26 +300,104 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     return data;
   }
 
+  function isNetworkError(error) {
+    if (!navigator.onLine) return true;
+    const text = (error && error.message) || '';
+    return /Failed to fetch|NetworkError|Load failed|network/i.test(text);
+  }
+
   function friendly(error) {
+    if (isNetworkError(error)) return 'You are offline. This needs an internet connection.';
     const text = (error && error.message) || 'Something went wrong.';
     if (text.includes('duplicate key')) return 'A record for this coop and date already exists. Ask a manager to correct it.';
     if (text.includes('row-level security')) return 'Your account is not allowed to do that.';
     return text;
   }
 
+  // ---------- Offline support ----------
+  // Lists are kept on the phone after each successful load, so the app
+  // still opens and entries can still be made without signal.
+  async function cached(key, query) {
+    try {
+      const res = await query();
+      if (!res.error) {
+        localStorage.setItem(key, JSON.stringify(res.data));
+        return res.data;
+      }
+      if (!isNetworkError(res.error)) throw res.error;
+    } catch (e) {
+      if (!isNetworkError(e)) throw e;
+    }
+    const saved = localStorage.getItem(key);
+    if (saved !== null) return JSON.parse(saved);
+    throw new Error('Connect to the internet once to load the farm data on this phone.');
+  }
+
+  function getQueue() {
+    try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; } catch (e) { return []; }
+  }
+
+  function setQueue(queue) {
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    updateSyncBar();
+  }
+
+  function updateSyncBar() {
+    const queue = getQueue();
+    const pending = queue.filter(x => !x.failed).length;
+    const failed = queue.filter(x => x.failed).length;
+    const parts = [];
+    if (!navigator.onLine) parts.push('You are offline. Entries are saved on this phone.');
+    if (pending) parts.push(pending + (pending === 1 ? ' entry is' : ' entries are') + ' waiting to upload.');
+    if (failed) parts.push(failed + (failed === 1 ? ' entry' : ' entries') + ' could not upload. Tell a manager.');
+    const bar = $('#syncBar');
+    bar.textContent = parts.join(' ');
+    bar.className = parts.length ? 'msg show ' + (failed ? 'err' : 'ok') : 'hidden';
+  }
+
+  // Save a record online, or queue it on the phone if the connection drops.
+  async function saveRecord(table, payload) {
+    if (navigator.onLine) {
+      const { error } = await client.from(table).insert(payload);
+      if (!error) return { ok: true };
+      if (!isNetworkError(error)) return { ok: false, error };
+    }
+    const queue = getQueue();
+    queue.push({ table, payload, queued_at: new Date().toISOString() });
+    setQueue(queue);
+    return { ok: true, queued: true };
+  }
+
+  // Upload queued entries in the order they were made.
+  async function flushQueue() {
+    if (!navigator.onLine) return;
+    const queue = getQueue();
+    if (!queue.length) return;
+    const keep = [];
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      if (item.failed) { keep.push(item); continue; }
+      const { error } = await client.from(item.table).insert(item.payload);
+      if (!error) continue;
+      if (isNetworkError(error)) { keep.push(...queue.slice(i)); break; }
+      keep.push({ ...item, failed: friendly(error) });
+    }
+    setQueue(keep);
+    if (keep.some(x => !x.failed)) return;
+    await loadSummary();
+  }
+
+  // ---------- Reference data ----------
   async function loadReference() {
-    const [c, m, f] = await Promise.all([
-      client.from('coops').select('id, code, name').eq('active', true).order('id'),
-      client.from('medicines').select('id, name, kind, unit, withdrawal_days').eq('active', true).order('name'),
-      client.from('flocks').select('id, coop_id, code').eq('status', 'active')
-    ]);
-    if (c.error) throw c.error;
-    if (m.error) throw m.error;
-    if (f.error) throw f.error;
-    coops = c.data;
-    medicines = m.data;
+    coops = await cached('farm_coops', () =>
+      client.from('coops').select('id, code, name').eq('active', true).order('id'));
+    medicines = await cached('farm_medicines', () =>
+      client.from('medicines').select('id, name, kind, unit, withdrawal_days').eq('active', true).order('name'));
+    const flocks = await cached('farm_flocks_active', () =>
+      client.from('flocks').select('id, coop_id, code').eq('status', 'active'));
+
     flockByCoop = {};
-    f.data.forEach(fl => { flockByCoop[fl.coop_id] = fl.id; });
+    flocks.forEach(fl => { flockByCoop[fl.coop_id] = fl.id; });
 
     $$('.coopSelect').forEach(sel => {
       sel.innerHTML = '';
@@ -288,15 +411,11 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadManagement();
   }
 
-  // Handlers and flock list. Loaded with the reference data.
   async function loadManagement() {
-    const [h, fl] = await Promise.all([
-      client.from('handlers').select('id, full_name, phone, active').order('full_name'),
-      client.from('flocks').select('id, code, bird_type, breed, placed_on, placed_count, status, coops(code)').order('placed_on', { ascending: false })
-    ]);
-    if (h.error) throw h.error;
-    if (fl.error) throw fl.error;
-    handlers = h.data;
+    handlers = await cached('farm_handlers', () =>
+      client.from('handlers').select('id, full_name, phone, active').order('full_name'));
+    const flockList = await cached('farm_flock_list', () =>
+      client.from('flocks').select('id, code, bird_type, breed, placed_on, placed_count, status, coops(code)').order('placed_on', { ascending: false }));
 
     $$('.handlerSelect').forEach(sel => {
       const keep = sel.value;
@@ -306,11 +425,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       sel.value = keep;
     });
 
-    const cell = (text) => { const td = document.createElement('td'); td.textContent = text ?? ''; return td; };
-
     const fb = $('#flockBody');
     fb.innerHTML = '';
-    fl.data.forEach(f => {
+    flockList.forEach(f => {
       const tr = document.createElement('tr');
       [f.code, f.coops ? f.coops.code : '', f.bird_type, f.breed, f.placed_on, f.placed_count, f.status]
         .forEach(v => tr.appendChild(cell(v)));
@@ -325,18 +442,78 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       tr.appendChild(cell(h.phone));
       tr.appendChild(cell(h.active ? 'Active' : 'Inactive'));
       const td = document.createElement('td');
-      const btn = document.createElement('button');
-      btn.className = 'btn secondary';
-      btn.type = 'button';
-      btn.textContent = h.active ? 'Deactivate' : 'Reactivate';
-      btn.addEventListener('click', () => setHandlerActive(h.id, !h.active));
-      td.appendChild(btn);
+      td.appendChild(button(h.active ? 'Deactivate' : 'Reactivate', () => setHandlerActive(h.id, !h.active)));
       tr.appendChild(td);
       hb.appendChild(tr);
     });
+
+    await loadMedicineList();
+  }
+
+  // Medicine list needs a live connection (managers and admins only).
+  async function loadMedicineList() {
+    if (!profile || !['admin', 'manager'].includes(profile.role)) return;
+    const { data, error } = await client.from('medicines')
+      .select('id, name, kind, unit, withdrawal_days, active').order('name');
+    const body = $('#medicineBody');
+    body.innerHTML = '';
+    if (error) { flash($('#medicineMsg'), friendly(error), false); return; }
+    data.forEach(m => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(m.name));
+      tr.appendChild(cell(m.kind));
+      tr.appendChild(cell(m.unit));
+
+      const tdDays = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = '1';
+      input.value = m.withdrawal_days;
+      input.style.width = '90px';
+      input.setAttribute('aria-label', 'Withdrawal days for ' + m.name);
+      tdDays.appendChild(input);
+      tr.appendChild(tdDays);
+
+      const tdAct = document.createElement('td');
+      tdAct.appendChild(button('Save days', () => {
+        const days = parseInt(input.value, 10);
+        if (Number.isNaN(days) || days < 0) { flash($('#medicineMsg'), 'Enter 0 or more days.', false); return; }
+        updateMedicine(m.id, { withdrawal_days: days }, 'Withdrawal days saved.');
+      }));
+      tdAct.appendChild(document.createTextNode(' '));
+      tdAct.appendChild(button(m.active ? 'Deactivate' : 'Reactivate',
+        () => updateMedicine(m.id, { active: !m.active }, 'Medicine updated.')));
+      tr.appendChild(tdAct);
+      body.appendChild(tr);
+    });
+  }
+
+  async function updateMedicine(id, changes, doneText) {
+    if (!navigator.onLine) { flash($('#medicineMsg'), 'Medicine changes need an internet connection.', false); return; }
+    const { error } = await client.from('medicines').update(changes).eq('id', id);
+    if (error) { flash($('#medicineMsg'), friendly(error), false); return; }
+    await loadReference();
+    flash($('#medicineMsg'), doneText, true);
+  }
+
+  async function saveMedicine(form, msg) {
+    if (!navigator.onLine) { flash(msg, 'Adding medicines needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('medicines').insert({
+      name: v.name,
+      kind: v.kind,
+      unit: v.unit,
+      withdrawal_days: Number(v.withdrawal_days)
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    await loadReference();
+    flash(msg, 'Medicine added.', true);
   }
 
   async function saveFlock(form, msg) {
+    if (!navigator.onLine) { flash(msg, 'Adding flocks needs an internet connection.', false); return; }
     const v = cleanPayload(form);
     const coop = coops.find(c => String(c.id) === String(v.coop_id));
     const code = (v.bird_type === 'layer' ? 'L' : 'B') + '-' + v.placed_on.replaceAll('-', '') + '-' + (coop ? coop.code : 'X');
@@ -358,37 +535,55 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       .eq('coop_id', Number(v.coop_id)).eq('status', 'active').neq('id', data.id);
     if (closeOld.error) { flash(msg, friendly(closeOld.error), false); return; }
 
-    flash(msg, 'Flock saved.', true);
     form.reset();
     $$('input[name="placed_on"]', form).forEach(i => { i.value = todayISO(); });
     await loadReference();
+    flash(msg, 'Flock saved.', true);
   }
 
   async function saveHandler(form, msg) {
+    if (!navigator.onLine) { flash(msg, 'Adding handlers needs an internet connection.', false); return; }
     const v = cleanPayload(form);
     const { error } = await client.from('handlers').insert({ full_name: v.full_name, phone: v.phone });
     if (error) { flash(msg, friendly(error), false); return; }
-    flash(msg, 'Handler added.', true);
     form.reset();
     await loadManagement();
+    flash(msg, 'Handler added.', true);
   }
 
   async function setHandlerActive(id, active) {
+    if (!navigator.onLine) { flash($('#handlerMsg'), 'Changes need an internet connection.', false); return; }
     const { error } = await client.from('handlers').update({ active }).eq('id', id);
     if (error) { flash($('#handlerMsg'), friendly(error), false); return; }
     await loadManagement();
   }
 
+  // ---------- Session ----------
   async function startSession(session) {
+    let p = null;
     const { data, error } = await client
       .from('profiles').select('full_name, role, active').eq('id', session.user.id).single();
-    if (error || !data || !data.active) {
-      await client.auth.signOut();
+
+    if (!error && data) {
+      p = data;
+      localStorage.setItem('farm_profile', JSON.stringify(data));
+    } else if (isNetworkError(error)) {
+      p = JSON.parse(localStorage.getItem('farm_profile') || 'null');
+      if (!p) {
+        flash($('#loginMsg'), 'Connect to the internet once to sign in on this phone.', false);
+        show($('#login'), true);
+        return;
+      }
+    }
+
+    if (!p || !p.active) {
+      if (!isNetworkError(error)) await client.auth.signOut();
       flash($('#loginMsg'), 'This login has no active profile. Ask the administrator to set it up.', false);
       show($('#login'), true);
       return;
     }
-    profile = data;
+
+    profile = p;
     $('#who').textContent = profile.full_name + ' · ' + profile.role;
     const canManage = ['admin', 'manager'].includes(profile.role);
     $$('[data-manager-only]').forEach(el => show(el, canManage));
@@ -396,27 +591,35 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     show($('#login'), false);
     show($('#app'), true);
     $$('input[name="record_date"], input[name="given_on"]').forEach(i => { i.value = todayISO(); });
-    await loadReference();
+
+    try {
+      await loadReference();
+    } catch (e) {
+      flash($('#syncBar'), friendly(e), false);
+    }
+    updateSyncBar();
+    await flushQueue();
     await loadSummary();
   }
 
   async function loadSummary() {
+    const body = $('#summaryBody');
+    body.innerHTML = '';
+    if (!navigator.onLine) { $('#summaryEmpty').textContent = 'Offline. The summary updates when you are back online.'; return; }
     const { data, error } = await client
       .from('v_daily_summary').select('*')
       .order('record_date', { ascending: false }).limit(60);
-    const body = $('#summaryBody');
-    body.innerHTML = '';
     if (error) { $('#summaryEmpty').textContent = friendly(error); return; }
     $('#summaryEmpty').textContent = data.length ? '' : 'No daily records yet.';
     data.forEach(r => {
       const tr = document.createElement('tr');
       [r.record_date, r.coop, r.temp_am_c, r.temp_pm_c, r.feed_kg, r.water_l, r.deaths, r.eggs]
-        .forEach(v => { const td = document.createElement('td'); td.textContent = v ?? ''; tr.appendChild(td); });
+        .forEach(v => tr.appendChild(cell(v)));
       body.appendChild(tr);
     });
   }
 
-  // Form submit handlers
+  // ---------- Forms ----------
   const tableFor = {
     daily: 'daily_checks',
     mortality: 'mortality',
@@ -431,6 +634,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const msg = $('[data-msg]', form);
       if (kind === 'flock') { await saveFlock(form, msg); return; }
       if (kind === 'handler') { await saveHandler(form, msg); return; }
+      if (kind === 'new-medicine') { await saveMedicine(form, msg); return; }
+
       const payload = cleanPayload(form);
       if (payload.coop_id) {
         payload.flock_id = flockByCoop[payload.coop_id] || null;
@@ -439,19 +644,25 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           return;
         }
       }
+      payload.entered_at = new Date().toISOString();
+
       const btn = $('button[type="submit"]', form);
       btn.disabled = true;
-      const { error } = await client.from(tableFor[kind]).insert(payload);
+      const result = await saveRecord(tableFor[kind], payload);
       btn.disabled = false;
-      if (error) { flash(msg, friendly(error), false); return; }
-      flash(msg, 'Saved.', true);
+      if (!result.ok) { flash(msg, friendly(result.error), false); return; }
+
+      flash(msg, result.queued
+        ? 'Saved on this phone. It will upload when you are back online.'
+        : 'Saved.', true);
       form.reset();
       $$('input[name="record_date"], input[name="given_on"]', form).forEach(i => { i.value = todayISO(); });
+      if (result.queued) updateSyncBar();
       await loadSummary();
     });
   });
 
-  // Tabs
+  // ---------- Tabs ----------
   $$('nav.tabs button').forEach(btn => {
     btn.addEventListener('click', () => {
       const tab = btn.dataset.tab;
@@ -461,9 +672,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     });
   });
 
-  // Sign in / out
+  // ---------- Sign in / out ----------
   $('#loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!navigator.onLine) { flash($('#loginMsg'), 'Sign-in needs an internet connection.', false); return; }
     const btn = $('button[type="submit"]', e.target);
     btn.disabled = true;
     const { data, error } = await client.auth.signInWithPassword({
@@ -477,20 +689,40 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   });
 
   $('#signout').addEventListener('click', async () => {
+    if (getQueue().some(x => !x.failed)) {
+      flash($('#syncBar'), 'Entries are still waiting to upload. Wait until they have uploaded before signing out.', false);
+      return;
+    }
     await client.auth.signOut();
+    // Clear the cached farm data, but keep failed entries so they are not lost.
+    Object.keys(localStorage)
+      .filter(k => k.startsWith('farm_') && k !== QUEUE_KEY && k !== 'farm_profile')
+      .forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem('farm_profile');
     location.reload();
   });
 
-  // Start
+  // ---------- Connection changes ----------
+  window.addEventListener('online', async () => { updateSyncBar(); await flushQueue(); });
+  window.addEventListener('offline', updateSyncBar);
+  setInterval(() => { flushQueue(); }, 60000);
+
+  // ---------- Start ----------
   (async function init() {
+    updateSyncBar();
     const { data } = await client.auth.getSession();
-    if (data.session) {
+    if (data && data.session) {
       await startSession(data.session);
     } else {
       show($('#login'), true);
     }
   })();
 })();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js');
+  }
 </script>
 </body>
 </html>
