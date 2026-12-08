@@ -348,7 +348,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <!-- Customers -->
   <section class="card hidden" data-panel="customers" data-finance-only>
     <div data-sales-write>
-      <h2>Add a customer</h2>
+      <h2 id="custHeading">Add a customer</h2>
       <form id="custForm">
         <div class="grid">
           <label>Name<input type="text" name="name" required></label>
@@ -359,14 +359,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <label>Credit limit (GH₵, optional)<input type="number" min="0" step="0.01" name="credit_limit" inputmode="decimal"></label>
           <label class="full">Address<input type="text" name="address"></label>
         </div>
-        <div class="actions"><button class="btn" type="submit">Save customer</button></div>
+        <div class="actions"><button class="btn" type="submit" id="custSubmit">Save customer</button>
+          <button class="btn secondary hidden" type="button" id="custCancel">Cancel</button></div>
         <div class="msg" id="custMsg"></div>
       </form>
     </div>
     <h2 style="margin-top:20px">Customers</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Owes</th><th>Crates owed</th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Owes</th><th>Crates owed</th><th></th></tr></thead>
         <tbody id="custBody"></tbody>
       </table>
     </div>
@@ -436,7 +437,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <h2>Who owes money</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Customer</th><th>Owes</th><th>Crates owed</th></tr></thead>
+        <thead><tr><th>Customer</th><th>Phone</th><th>Owes</th><th>Crates owed</th></tr></thead>
         <tbody id="custOwedBody"></tbody>
       </table>
     </div>
@@ -444,7 +445,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <p class="muted" id="agingTotals"></p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th>Balance</th><th>Days late</th><th>Status</th></tr></thead>
+        <thead><tr><th>Invoice</th><th>Customer</th><th>Phone</th><th>Due</th><th>Balance</th><th>Days late</th><th>Status</th></tr></thead>
         <tbody id="agingBody"></tbody>
       </table>
     </div>
@@ -1213,7 +1214,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   async function loadFinanceRefs() {
     const [c, p, a, pr] = await Promise.all([
-      client.from('customers').select('id, name, customer_type, active').order('name'),
+      client.from('customers').select('id, name, phone, customer_type, active').order('name'),
       client.from('products').select('id, name, unit').eq('active', true).order('name'),
       client.from('accounts').select('id, name, kind').eq('active', true).order('name'),
       client.from('price_list').select('product_id, customer_type, unit_price, effective_from').order('effective_from', { ascending: false })
@@ -1238,7 +1239,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   // Customers
   async function loadCustomers() {
     const [list, owed, crates] = await Promise.all([
-      client.from('customers').select('id, name, phone, customer_type').order('name'),
+      client.from('customers').select('id, name, phone, customer_type, address, credit_limit').order('name'),
       client.from('v_customer_balance').select('customer_id, owed'),
       client.from('v_crate_balance').select('customer_id, crates_owed')
     ]);
@@ -1248,13 +1249,44 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const cratesBy = Object.fromEntries(crates.data.map(x => [x.customer_id, x.crates_owed]));
     const body = $('#custBody');
     body.innerHTML = '';
-    if (!list.data.length) { emptyRow(body, 5, 'No customers yet.'); return; }
+    if (!list.data.length) { emptyRow(body, 6, 'No customers yet.'); return; }
     list.data.forEach(c => {
       const tr = document.createElement('tr');
       [c.name, c.customer_type, c.phone, money(owedBy[c.id] || 0), cratesBy[c.id] ?? 0].forEach(v => tr.appendChild(cell(v)));
+      const td = document.createElement('td');
+      td.appendChild(button('Edit', () => startEditCustomer(c)));
+      tr.appendChild(td);
       body.appendChild(tr);
     });
   }
+
+  // Customers: add, or edit an existing one in the same form
+  function startEditCustomer(c) {
+    const form = $('#custForm');
+    form.reset();
+    form.elements.name.value = c.name || '';
+    form.elements.phone.value = c.phone || '';
+    form.elements.customer_type.value = c.customer_type || 'Other';
+    form.elements.credit_limit.value = c.credit_limit ?? '';
+    form.elements.address.value = c.address || '';
+    form.dataset.editId = c.id;
+    $('#custHeading').textContent = 'Edit customer';
+    $('#custSubmit').textContent = 'Save changes';
+    $('#custCancel').classList.remove('hidden');
+    $('#custMsg').textContent = '';
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetCustomerForm() {
+    const form = $('#custForm');
+    form.reset();
+    delete form.dataset.editId;
+    $('#custHeading').textContent = 'Add a customer';
+    $('#custSubmit').textContent = 'Save customer';
+    $('#custCancel').classList.add('hidden');
+  }
+
+  $('#custCancel').addEventListener('click', () => { resetCustomerForm(); $('#custMsg').textContent = ''; });
 
   $('#custForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1262,13 +1294,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const msg = $('#custMsg');
     if (!navigator.onLine) { flash(msg, friendly(new Error('Failed to fetch')), false); return; }
     const v = cleanPayload(form);
-    const { error } = await client.from('customers').insert({
-      name: v.name, phone: v.phone, customer_type: v.customer_type, address: v.address, credit_limit: v.credit_limit
-    });
+    const fields = { name: v.name, phone: v.phone, customer_type: v.customer_type, address: v.address, credit_limit: v.credit_limit };
+    const editId = form.dataset.editId;
+    const { error } = editId
+      ? await client.from('customers').update(fields).eq('id', editId)
+      : await client.from('customers').insert(fields);
     if (error) { flash(msg, friendly(error), false); return; }
-    form.reset();
+    resetCustomerForm();
     await loadFinance();
-    flash(msg, 'Customer saved.', true);
+    flash(msg, editId ? 'Customer updated.' : 'Customer saved.', true);
   });
 
   // Prices
@@ -1502,6 +1536,17 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     });
   }
 
+  // Phone as a tap-to-call link, so the viewer can ring the customer straight away
+  function phoneCell(phone) {
+    const td = document.createElement('td');
+    if (!phone) { td.textContent = '—'; return td; }
+    const a = document.createElement('a');
+    a.href = 'tel:' + phone.replace(/[^\d+]/g, '');
+    a.textContent = phone;
+    td.appendChild(a);
+    return td;
+  }
+
   // Receivables and ageing
   async function loadReceivables() {
     const [owed, crates, open] = await Promise.all([
@@ -1517,10 +1562,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const custBody = $('#custOwedBody');
     custBody.innerHTML = '';
     const owing = owed.data.filter(r => Number(r.owed) !== 0);
-    if (!owing.length) emptyRow(custBody, 3, 'Nobody owes money right now.');
+    if (!owing.length) emptyRow(custBody, 4, 'Nobody owes money right now.');
     owing.forEach(r => {
       const tr = document.createElement('tr');
-      [r.name, money(r.owed), cratesBy[r.customer_id] ?? 0].forEach(v => tr.appendChild(cell(v)));
+      const cust = finCustomers.find(c => c.id === r.customer_id);
+      tr.appendChild(cell(r.name));
+      tr.appendChild(phoneCell(cust ? cust.phone : null));
+      [money(r.owed), cratesBy[r.customer_id] ?? 0].forEach(v => tr.appendChild(cell(v)));
       custBody.appendChild(tr);
     });
 
@@ -1528,7 +1576,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const buckets = { 'Not yet due': 0, '1 to 30 days late': 0, '31 to 60 days late': 0, '61 to 90 days late': 0, 'Over 90 days late': 0 };
     const agingBody = $('#agingBody');
     agingBody.innerHTML = '';
-    if (!open.data.length) emptyRow(agingBody, 6, 'No open invoices.');
+    if (!open.data.length) emptyRow(agingBody, 7, 'No open invoices.');
     open.data.forEach(r => {
       const late = Math.floor(daysBetween(today, r.due_date));
       const bucket = late <= 0 ? 'Not yet due' : late <= 30 ? '1 to 30 days late'
@@ -1536,8 +1584,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       buckets[bucket] = round2(buckets[bucket] + Number(r.balance));
       const cust = finCustomers.find(c => c.id === r.customer_id);
       const tr = document.createElement('tr');
-      [r.invoice_no, cust ? cust.name : '', r.due_date, money(r.balance), Math.max(late, 0), bucket]
-        .forEach(v => tr.appendChild(cell(v)));
+      tr.appendChild(cell(r.invoice_no));
+      tr.appendChild(cell(cust ? cust.name : ''));
+      tr.appendChild(phoneCell(cust ? cust.phone : null));
+      [r.due_date, money(r.balance), Math.max(late, 0), bucket].forEach(v => tr.appendChild(cell(v)));
       agingBody.appendChild(tr);
     });
     $('#agingTotals').textContent = Object.entries(buckets).map(([k, v]) => k + ': ' + money(v)).join('   ·   ');
