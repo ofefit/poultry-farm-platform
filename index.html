@@ -82,6 +82,12 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
     <button role="tab" data-tab="corrections" aria-selected="false" data-manager-only class="hidden">Corrections</button>
     <button role="tab" data-tab="history" aria-selected="false" data-audit-only class="hidden">History</button>
+    <button role="tab" data-tab="sales" aria-selected="false" data-finance-only class="hidden">Sales</button>
+    <button role="tab" data-tab="customers" aria-selected="false" data-finance-only class="hidden">Customers</button>
+    <button role="tab" data-tab="payments" aria-selected="false" data-finance-only class="hidden">Payments</button>
+    <button role="tab" data-tab="receivables" aria-selected="false" data-finance-only class="hidden">Receivables</button>
+    <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
+    <button role="tab" data-tab="prices" aria-selected="false" data-finance-only class="hidden">Prices</button>
   </nav>
 
   <!-- Daily check -->
@@ -336,6 +342,194 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <table>
         <thead><tr><th>When</th><th>Who</th><th>Type</th><th>Record</th><th>Change</th></tr></thead>
         <tbody id="histBody"></tbody>
+      </table>
+    </div>
+  </section>
+  <!-- Customers -->
+  <section class="card hidden" data-panel="customers" data-finance-only>
+    <div data-sales-write>
+      <h2>Add a customer</h2>
+      <form id="custForm">
+        <div class="grid">
+          <label>Name<input type="text" name="name" required></label>
+          <label>Phone<input type="tel" name="phone" inputmode="tel"></label>
+          <label>Customer type<select name="customer_type">
+            <option>Retailer</option><option>Market trader</option><option>Bakery</option><option>Hotel or restaurant</option><option>Individual</option><option selected>Other</option>
+          </select></label>
+          <label>Credit limit (GH₵, optional)<input type="number" min="0" step="0.01" name="credit_limit" inputmode="decimal"></label>
+          <label class="full">Address<input type="text" name="address"></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Save customer</button></div>
+        <div class="msg" id="custMsg"></div>
+      </form>
+    </div>
+    <h2 style="margin-top:20px">Customers</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Owes</th><th>Crates owed</th></tr></thead>
+        <tbody id="custBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Sales -->
+  <section class="card hidden" data-panel="sales" data-finance-only>
+    <div data-sales-write>
+      <h2>New invoice</h2>
+      <form id="invForm">
+        <div class="grid">
+          <label>Customer<select name="customer_id" class="customerSelect" required></select></label>
+          <label>Invoice date<input type="date" name="invoice_date" required></label>
+          <label>Due date<input type="date" name="due_date" required></label>
+          <label>Crates delivered<input type="number" min="0" step="1" name="crates_out" inputmode="numeric"></label>
+          <label>Crates returned<input type="number" min="0" step="1" name="crates_in" inputmode="numeric"></label>
+          <label class="full">Notes<input type="text" name="notes"></label>
+        </div>
+        <h2 style="margin-top:16px;font-size:15px">Items</h2>
+        <p class="muted">Prices fill in from the Prices tab. You can change them for this invoice.</p>
+        <div id="invLines"></div>
+        <div class="actions"><button class="btn" type="submit">Save invoice</button></div>
+        <div class="msg" id="invMsg"></div>
+      </form>
+    </div>
+    <h2 style="margin-top:20px">Recent invoices</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Total</th><th>Balance</th><th>Status</th><th></th></tr></thead>
+        <tbody id="invBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Payments -->
+  <section class="card hidden" data-panel="payments" data-finance-only>
+    <div data-money-write>
+      <h2>Record a payment</h2>
+      <form id="payForm">
+        <div class="grid">
+          <label>Customer<select name="customer_id" class="customerSelect" required></select></label>
+          <label>Date<input type="date" name="payment_date" required></label>
+          <label>Amount (GH₵)<input type="number" min="0.01" step="0.01" name="amount" required inputmode="decimal"></label>
+          <label>Method<select name="method" required>
+            <option>Cash</option><option>MTN MoMo</option><option>Telecel Cash</option><option>AT Money</option><option>Bank transfer</option><option>Cheque</option>
+          </select></label>
+          <label>Received into<select name="account_id" class="accountSelect" required></select></label>
+          <label>Reference or transaction ID<input type="text" name="reference"></label>
+          <label class="full">Notes<input type="text" name="notes"></label>
+        </div>
+        <p class="muted">The payment is applied to the customer's oldest open invoices first. Any amount left over is held as credit.</p>
+        <div class="actions"><button class="btn" type="submit">Save payment</button></div>
+        <div class="msg" id="payMsg"></div>
+      </form>
+    </div>
+    <h2 style="margin-top:20px">Recent payments</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Customer</th><th>Amount</th><th>Method</th><th>Account</th><th>Reference</th></tr></thead>
+        <tbody id="payBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Receivables -->
+  <section class="card hidden" data-panel="receivables" data-finance-only>
+    <h2>Who owes money</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Customer</th><th>Owes</th><th>Crates owed</th></tr></thead>
+        <tbody id="custOwedBody"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:20px">Open invoices by age</h2>
+    <p class="muted" id="agingTotals"></p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th>Balance</th><th>Days late</th><th>Status</th></tr></thead>
+        <tbody id="agingBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Accounts and mobile money reconciliation -->
+  <section class="card hidden" data-panel="accounts" data-finance-only>
+    <div data-money-write>
+      <h2>Add an account</h2>
+      <form id="acctForm">
+        <div class="grid">
+          <label>Name<input type="text" name="name" placeholder="Cash box, GCB bank, MTN MoMo ..." required></label>
+          <label>Type<select name="kind" required>
+            <option value="cash">Cash</option><option value="bank">Bank</option><option value="momo">Mobile money</option><option value="petty_cash">Petty cash</option>
+          </select></label>
+          <label>Opening balance (GH₵)<input type="number" step="0.01" name="opening_balance" inputmode="decimal" value="0"></label>
+          <label>Opening date<input type="date" name="opening_date"></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Save account</button></div>
+        <div class="msg" id="acctMsg"></div>
+      </form>
+
+      <h2 style="margin-top:20px">Import a bank or mobile money statement</h2>
+      <p class="muted">Paste one line per transaction in this order: date, reference, description, amount. Dates can be YYYY-MM-DD or DD/MM/YYYY. Money in is positive. Lines already imported are skipped.</p>
+      <form id="stmtForm">
+        <div class="grid">
+          <label>Account<select name="account_id" class="accountSelect" id="stmtAccount" required></select></label>
+        </div>
+        <label style="margin-top:12px">Statement lines<textarea name="statement_text" rows="6" placeholder="2026-12-05,MP123456,Payment from Ama,500.00"></textarea></label>
+        <div class="actions"><button class="btn" type="submit">Import lines</button></div>
+        <div class="msg" id="stmtMsg"></div>
+      </form>
+
+      <h2 style="margin-top:20px">Match statement to payments</h2>
+      <p class="muted">Matches money-in lines to payments with the same amount, dated within 3 days. A matching reference is preferred.</p>
+      <div class="actions"><button class="btn" type="button" id="reconcileBtn">Match for the chosen account</button></div>
+      <div class="msg" id="recMsg"></div>
+    </div>
+
+    <h2 style="margin-top:20px">Balances</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Account</th><th>Type</th><th>Balance</th></tr></thead>
+        <tbody id="balanceBody"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:20px">Statement lines not yet matched</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Amount</th></tr></thead>
+        <tbody id="unmatchedStmtBody"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:20px">Payments not yet on a statement</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Customer</th><th>Reference</th><th>Amount</th></tr></thead>
+        <tbody id="unmatchedPayBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Prices -->
+  <section class="card hidden" data-panel="prices" data-finance-only>
+    <div data-money-write>
+      <h2>Set a price</h2>
+      <form id="priceForm">
+        <div class="grid">
+          <label>Product<select name="product_id" class="productSelect" required></select></label>
+          <label>For<select name="customer_type">
+            <option value="">All customers</option>
+            <option>Retailer</option><option>Market trader</option><option>Bakery</option><option>Hotel or restaurant</option><option>Individual</option><option>Other</option>
+          </select></label>
+          <label>Unit price (GH₵)<input type="number" min="0" step="0.01" name="unit_price" required inputmode="decimal"></label>
+          <label>Applies from<input type="date" name="effective_from" required></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Save price</button></div>
+        <div class="msg" id="priceMsg"></div>
+      </form>
+    </div>
+    <h2 style="margin-top:20px">Price history</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Product</th><th>For</th><th>Price</th><th>From</th></tr></thead>
+        <tbody id="priceBody"></tbody>
       </table>
     </div>
   </section>
@@ -740,6 +934,17 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $$('[data-audit-only]').forEach(el => show(el, canAudit));
     $('#histTo').value = todayISO();
     $('#histFrom').value = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    const canFin = FIN_ROLES.includes(profile.role);
+    $$('[data-finance-only]').forEach(el => show(el, canFin));
+    $$('[data-sales-write]').forEach(el => show(el, SALES_WRITE.includes(profile.role)));
+    $$('[data-money-write]').forEach(el => show(el, MONEY_WRITE.includes(profile.role)));
+    if (canFin) {
+      $('#invForm').elements.invoice_date.value = todayISO();
+      $('#invForm').elements.due_date.value = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
+      $('#payForm').elements.payment_date.value = todayISO();
+      $('#acctForm').elements.opening_date.value = todayISO();
+      $('#priceForm').elements.effective_from.value = todayISO();
+    }
     show($('#signout'), true);
     show($('#login'), false);
     show($('#app'), true);
@@ -748,6 +953,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
     try {
       await loadReference();
+      if (FIN_ROLES.includes(profile.role)) await loadFinance();
     } catch (e) {
       flash($('#syncBar'), friendly(e), false);
     }
@@ -976,6 +1182,515 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       body.appendChild(tr);
     });
   }
+
+  // ---------- Finance: customers, sales, payments, accounts (Phase 2) ----------
+  const FIN_ROLES = ['admin', 'manager', 'director', 'accountant', 'auditor'];
+  const SALES_WRITE = ['admin', 'manager', 'accountant'];
+  const MONEY_WRITE = ['admin', 'accountant'];
+  const ACCOUNT_KIND_LABEL = { cash: 'Cash', bank: 'Bank', momo: 'Mobile money', petty_cash: 'Petty cash' };
+  let finCustomers = [], finProducts = [], finAccounts = [], finPrices = [];
+  let invLinesBuilt = false;
+
+  const round2 = (x) => Math.round(x * 100) / 100;
+  const daysBetween = (a, b) => (new Date(a) - new Date(b)) / 864e5;
+  function money(n) {
+    return 'GH₵ ' + round2(Number(n || 0)).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fillSelect(sel, items, valueKey, labelFn, placeholder) {
+    const keep = sel.value;
+    sel.innerHTML = '';
+    if (placeholder !== undefined) sel.add(new Option(placeholder, ''));
+    items.forEach(it => sel.add(new Option(labelFn(it), it[valueKey])));
+    if (keep) sel.value = keep;
+  }
+
+  function labelled(text, control) {
+    const lab = document.createElement('label');
+    lab.append(text, control);
+    return lab;
+  }
+
+  async function loadFinanceRefs() {
+    const [c, p, a, pr] = await Promise.all([
+      client.from('customers').select('id, name, customer_type, active').order('name'),
+      client.from('products').select('id, name, unit').eq('active', true).order('name'),
+      client.from('accounts').select('id, name, kind').eq('active', true).order('name'),
+      client.from('price_list').select('product_id, customer_type, unit_price, effective_from').order('effective_from', { ascending: false })
+    ]);
+    const err = c.error || p.error || a.error || pr.error;
+    if (err) throw err;
+    finCustomers = c.data;
+    finProducts = p.data;
+    finAccounts = a.data;
+    finPrices = pr.data;
+    $$('.customerSelect').forEach(s => fillSelect(s, finCustomers, 'id', x => x.name, 'Select customer'));
+    $$('.productSelect').forEach(s => fillSelect(s, finProducts, 'id', x => x.name, 'Select product'));
+    $$('.accountSelect').forEach(s => fillSelect(s, finAccounts, 'id', x => x.name + ' (' + ACCOUNT_KIND_LABEL[x.kind] + ')', 'Select account'));
+  }
+
+  async function loadFinance() {
+    await loadFinanceRefs();
+    if (!invLinesBuilt) buildInvoiceLines();
+    await Promise.all([loadCustomers(), loadInvoices(), loadPayments(), loadReceivables(), loadAccounts(), loadPriceHistory()]);
+  }
+
+  // Customers
+  async function loadCustomers() {
+    const [list, owed, crates] = await Promise.all([
+      client.from('customers').select('id, name, phone, customer_type').order('name'),
+      client.from('v_customer_balance').select('customer_id, owed'),
+      client.from('v_crate_balance').select('customer_id, crates_owed')
+    ]);
+    const err = list.error || owed.error || crates.error;
+    if (err) throw err;
+    const owedBy = Object.fromEntries(owed.data.map(x => [x.customer_id, Number(x.owed)]));
+    const cratesBy = Object.fromEntries(crates.data.map(x => [x.customer_id, x.crates_owed]));
+    const body = $('#custBody');
+    body.innerHTML = '';
+    if (!list.data.length) { emptyRow(body, 5, 'No customers yet.'); return; }
+    list.data.forEach(c => {
+      const tr = document.createElement('tr');
+      [c.name, c.customer_type, c.phone, money(owedBy[c.id] || 0), cratesBy[c.id] ?? 0].forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#custForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#custMsg');
+    if (!navigator.onLine) { flash(msg, friendly(new Error('Failed to fetch')), false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('customers').insert({
+      name: v.name, phone: v.phone, customer_type: v.customer_type, address: v.address, credit_limit: v.credit_limit
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    await loadFinance();
+    flash(msg, 'Customer saved.', true);
+  });
+
+  // Prices
+  function priceFor(productId, customerType, onDate) {
+    const hits = finPrices.filter(p => p.product_id === productId && p.effective_from <= onDate &&
+      (p.customer_type === null || p.customer_type === customerType));
+    // Customer-specific prices come before all-customer prices. Newest first within each group.
+    hits.sort((a, b) => Number(b.customer_type !== null) - Number(a.customer_type !== null));
+    return hits.length ? Number(hits[0].unit_price) : null;
+  }
+
+  function refreshPrices() {
+    const form = $('#invForm');
+    const cust = finCustomers.find(c => c.id === form.elements.customer_id.value);
+    const date = form.elements.invoice_date.value || todayISO();
+    $$('.invLine').forEach(row => {
+      const productId = row.querySelector('.productSelect').value;
+      const input = row.querySelector('input[name="price"]');
+      if (!productId || !cust) return;
+      const price = priceFor(productId, cust.customer_type, date);
+      if (price === null) return;
+      if (input.value === '' || input.dataset.auto === '1') {
+        input.value = price;
+        input.dataset.auto = '1';
+      }
+    });
+  }
+
+  async function loadPriceHistory() {
+    const body = $('#priceBody');
+    body.innerHTML = '';
+    if (!finPrices.length) { emptyRow(body, 4, 'No prices set yet.'); return; }
+    finPrices.forEach(p => {
+      const prod = finProducts.find(x => x.id === p.product_id);
+      const tr = document.createElement('tr');
+      [prod ? prod.name : '', p.customer_type || 'All customers', money(p.unit_price), p.effective_from]
+        .forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#priceForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#priceMsg');
+    const v = cleanPayload(form);
+    const { error } = await client.from('price_list').insert({
+      product_id: v.product_id,
+      customer_type: v.customer_type || null,
+      unit_price: Number(v.unit_price),
+      effective_from: v.effective_from
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    form.elements.effective_from.value = todayISO();
+    await loadFinance();
+    flash(msg, 'Price saved. Open invoices keep the price they were saved with.', true);
+  });
+
+  // Sales: invoices
+  function buildInvoiceLines() {
+    const box = $('#invLines');
+    box.innerHTML = '';
+    for (let i = 0; i < 3; i++) {
+      const row = document.createElement('div');
+      row.className = 'grid invLine';
+      row.style.marginBottom = '10px';
+      const prod = document.createElement('select');
+      prod.className = 'productSelect';
+      fillSelect(prod, finProducts, 'id', x => x.name, 'Select product');
+      const qty = document.createElement('input');
+      qty.type = 'number'; qty.min = '0'; qty.step = '0.01'; qty.name = 'qty';
+      qty.placeholder = 'Quantity'; qty.setAttribute('inputmode', 'decimal');
+      const price = document.createElement('input');
+      price.type = 'number'; price.min = '0'; price.step = '0.01'; price.name = 'price';
+      price.placeholder = 'Unit price'; price.setAttribute('inputmode', 'decimal');
+      price.dataset.auto = '0';
+      price.addEventListener('input', () => { price.dataset.auto = '0'; });
+      prod.addEventListener('change', refreshPrices);
+      row.append(labelled('Product', prod), labelled('Quantity', qty), labelled('Unit price (GH₵)', price));
+      box.appendChild(row);
+    }
+    invLinesBuilt = true;
+    refreshPrices();
+  }
+
+  $('#invForm').elements.customer_id.addEventListener('change', refreshPrices);
+  $('#invForm').elements.invoice_date.addEventListener('change', refreshPrices);
+
+  $('#invForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#invMsg');
+    const v = cleanPayload(form);
+    if (!v.customer_id) { flash(msg, 'Choose a customer.', false); return; }
+
+    const lines = [];
+    for (const row of $$('.invLine')) {
+      const productId = row.querySelector('.productSelect').value;
+      const qty = Number(row.querySelector('input[name="qty"]').value);
+      const priceText = row.querySelector('input[name="price"]').value;
+      if (!productId && !qty && priceText === '') continue;
+      if (!productId || !(qty > 0) || priceText === '' || Number(priceText) < 0) {
+        flash(msg, 'Each item needs a product, a quantity above 0 and a price.', false);
+        return;
+      }
+      lines.push({ product_id: productId, quantity: qty, unit_price: Number(priceText) });
+    }
+    if (!lines.length) { flash(msg, 'Add at least one item.', false); return; }
+
+    const { data: inv, error } = await client.from('invoices').insert({
+      customer_id: v.customer_id, invoice_date: v.invoice_date, due_date: v.due_date, notes: v.notes
+    }).select('id, invoice_no').single();
+    if (error) { flash(msg, friendly(error), false); return; }
+
+    const { error: lineErr } = await client.from('invoice_lines')
+      .insert(lines.map(l => ({ ...l, invoice_id: inv.id })));
+    if (lineErr) {
+      flash(msg, 'Invoice ' + inv.invoice_no + ' was saved, but its items were not: ' + friendly(lineErr) + ' Tell the accountant before doing anything else.', false);
+      return;
+    }
+
+    const out = Number(v.crates_out || 0);
+    const back = Number(v.crates_in || 0);
+    if (out || back) {
+      const { error: crateErr } = await client.from('crate_movements').insert({
+        customer_id: v.customer_id, movement_date: v.invoice_date,
+        crates_out: out, crates_in: back, invoice_id: inv.id, notes: 'With invoice ' + inv.invoice_no
+      });
+      if (crateErr) { flash(msg, 'Invoice ' + inv.invoice_no + ' saved, but the crate count was not: ' + friendly(crateErr), false); return; }
+    }
+
+    form.reset();
+    form.elements.invoice_date.value = todayISO();
+    form.elements.due_date.value = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
+    buildInvoiceLines();
+    await loadFinance();
+    flash(msg, 'Invoice ' + inv.invoice_no + ' saved.', true);
+  });
+
+  async function loadInvoices() {
+    const { data, error } = await client.from('v_invoice_balance').select('*')
+      .order('invoice_date', { ascending: false }).limit(50);
+    if (error) throw error;
+    const body = $('#invBody');
+    body.innerHTML = '';
+    if (!data.length) { emptyRow(body, 7, 'No invoices yet.'); return; }
+    data.forEach(r => {
+      const cust = finCustomers.find(c => c.id === r.customer_id);
+      const tr = document.createElement('tr');
+      [r.invoice_no, r.invoice_date, cust ? cust.name : '', money(r.total), money(r.balance),
+        r.status === 'void' ? 'Void' : (Number(r.balance) <= 0 ? 'Paid' : (Number(r.paid) > 0 ? 'Part paid' : 'Unpaid'))]
+        .forEach(v => tr.appendChild(cell(v)));
+      const td = document.createElement('td');
+      if (r.status === 'open' && Number(r.paid) === 0 && SALES_WRITE.includes(profile.role)) {
+        td.appendChild(button('Void', () => voidInvoice(r)));
+      }
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+  }
+
+  async function voidInvoice(r) {
+    const msg = $('#invMsg');
+    if (!navigator.onLine) { flash(msg, friendly(new Error('Failed to fetch')), false); return; }
+    if (!window.confirm('Void invoice ' + r.invoice_no + '? It stops counting as money owed. The record is kept.')) return;
+    const { error } = await client.from('invoices').update({ status: 'void' }).eq('id', r.invoice_id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    await loadFinance();
+    flash(msg, 'Invoice ' + r.invoice_no + ' voided.', true);
+  }
+
+  // Payments
+  $('#payForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#payMsg');
+    const v = cleanPayload(form);
+    const amount = round2(Number(v.amount));
+    if (!(amount > 0)) { flash(msg, 'Enter an amount above 0.', false); return; }
+
+    const { data: pay, error } = await client.from('payments').insert({
+      customer_id: v.customer_id, payment_date: v.payment_date, amount,
+      method: v.method, account_id: v.account_id, reference: v.reference, notes: v.notes
+    }).select('id').single();
+    if (error) { flash(msg, friendly(error), false); return; }
+
+    // Apply to the customer's open invoices, oldest first.
+    const { data: open, error: openErr } = await client.from('v_invoice_balance')
+      .select('invoice_id, balance, invoice_date').eq('customer_id', v.customer_id)
+      .eq('status', 'open').gt('balance', 0).order('invoice_date');
+    if (openErr) { flash(msg, 'Payment saved, but invoices could not be checked: ' + friendly(openErr), false); return; }
+
+    let remaining = amount;
+    let applied = 0;
+    for (const inv of open) {
+      if (remaining <= 0) break;
+      const now = round2(Math.min(remaining, Number(inv.balance)));
+      const { error: allocErr } = await client.from('payment_allocations')
+        .insert({ payment_id: pay.id, invoice_id: inv.invoice_id, amount: now });
+      if (allocErr) {
+        flash(msg, 'Payment saved, but it could not be applied to every invoice: ' + friendly(allocErr) + ' Check the Receivables tab.', false);
+        break;
+      }
+      remaining = round2(remaining - now);
+      applied = round2(applied + now);
+    }
+
+    form.reset();
+    form.elements.payment_date.value = todayISO();
+    await loadFinance();
+    flash(msg, 'Payment saved. ' + money(applied) + ' applied to invoices' +
+      (remaining > 0 ? '; ' + money(remaining) + ' is held as credit for this customer.' : '.'), true);
+  });
+
+  async function loadPayments() {
+    const { data, error } = await client.from('payments')
+      .select('payment_date, amount, method, reference, customer_id, account_id')
+      .order('payment_date', { ascending: false }).limit(50);
+    if (error) throw error;
+    const body = $('#payBody');
+    body.innerHTML = '';
+    if (!data.length) { emptyRow(body, 6, 'No payments yet.'); return; }
+    data.forEach(p => {
+      const cust = finCustomers.find(c => c.id === p.customer_id);
+      const acct = finAccounts.find(a => a.id === p.account_id);
+      const tr = document.createElement('tr');
+      [p.payment_date, cust ? cust.name : '', money(p.amount), p.method, acct ? acct.name : '', p.reference || '']
+        .forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  // Receivables and ageing
+  async function loadReceivables() {
+    const [owed, crates, open] = await Promise.all([
+      client.from('v_customer_balance').select('customer_id, name, owed').order('owed', { ascending: false }),
+      client.from('v_crate_balance').select('customer_id, crates_owed'),
+      client.from('v_invoice_balance').select('invoice_no, customer_id, due_date, balance')
+        .eq('status', 'open').gt('balance', 0).order('due_date')
+    ]);
+    const err = owed.error || crates.error || open.error;
+    if (err) throw err;
+
+    const cratesBy = Object.fromEntries(crates.data.map(x => [x.customer_id, x.crates_owed]));
+    const custBody = $('#custOwedBody');
+    custBody.innerHTML = '';
+    const owing = owed.data.filter(r => Number(r.owed) !== 0);
+    if (!owing.length) emptyRow(custBody, 3, 'Nobody owes money right now.');
+    owing.forEach(r => {
+      const tr = document.createElement('tr');
+      [r.name, money(r.owed), cratesBy[r.customer_id] ?? 0].forEach(v => tr.appendChild(cell(v)));
+      custBody.appendChild(tr);
+    });
+
+    const today = todayISO();
+    const buckets = { 'Not yet due': 0, '1 to 30 days late': 0, '31 to 60 days late': 0, '61 to 90 days late': 0, 'Over 90 days late': 0 };
+    const agingBody = $('#agingBody');
+    agingBody.innerHTML = '';
+    if (!open.data.length) emptyRow(agingBody, 6, 'No open invoices.');
+    open.data.forEach(r => {
+      const late = Math.floor(daysBetween(today, r.due_date));
+      const bucket = late <= 0 ? 'Not yet due' : late <= 30 ? '1 to 30 days late'
+        : late <= 60 ? '31 to 60 days late' : late <= 90 ? '61 to 90 days late' : 'Over 90 days late';
+      buckets[bucket] = round2(buckets[bucket] + Number(r.balance));
+      const cust = finCustomers.find(c => c.id === r.customer_id);
+      const tr = document.createElement('tr');
+      [r.invoice_no, cust ? cust.name : '', r.due_date, money(r.balance), Math.max(late, 0), bucket]
+        .forEach(v => tr.appendChild(cell(v)));
+      agingBody.appendChild(tr);
+    });
+    $('#agingTotals').textContent = Object.entries(buckets).map(([k, v]) => k + ': ' + money(v)).join('   ·   ');
+  }
+
+  // Accounts
+  async function loadAccounts() {
+    const [bal, lines, pays, used] = await Promise.all([
+      client.from('v_account_balance').select('account_id, name, kind, balance').order('name'),
+      client.from('statement_lines').select('txn_date, reference, description, amount')
+        .is('matched_payment_id', null).order('txn_date', { ascending: false }).limit(100),
+      client.from('payments').select('id, payment_date, customer_id, reference, amount')
+        .order('payment_date', { ascending: false }).limit(200),
+      client.from('statement_lines').select('matched_payment_id').not('matched_payment_id', 'is', null)
+    ]);
+    const err = bal.error || lines.error || pays.error || used.error;
+    if (err) throw err;
+
+    const balBody = $('#balanceBody');
+    balBody.innerHTML = '';
+    if (!bal.data.length) emptyRow(balBody, 3, 'No accounts yet. Add your cash box, bank and mobile money wallets above.');
+    bal.data.forEach(a => {
+      const tr = document.createElement('tr');
+      [a.name, ACCOUNT_KIND_LABEL[a.kind], money(a.balance)].forEach(v => tr.appendChild(cell(v)));
+      balBody.appendChild(tr);
+    });
+
+    const stmtBody = $('#unmatchedStmtBody');
+    stmtBody.innerHTML = '';
+    if (!lines.data.length) emptyRow(stmtBody, 4, 'Every imported line is matched.');
+    lines.data.forEach(l => {
+      const tr = document.createElement('tr');
+      [l.txn_date, l.reference || '', l.description || '', money(l.amount)].forEach(v => tr.appendChild(cell(v)));
+      stmtBody.appendChild(tr);
+    });
+
+    const taken = new Set(used.data.map(x => x.matched_payment_id));
+    const payBody = $('#unmatchedPayBody');
+    payBody.innerHTML = '';
+    const free = pays.data.filter(p => !taken.has(p.id));
+    if (!free.length) emptyRow(payBody, 4, 'Every payment is matched to a statement.');
+    free.forEach(p => {
+      const cust = finCustomers.find(c => c.id === p.customer_id);
+      const tr = document.createElement('tr');
+      [p.payment_date, cust ? cust.name : '', p.reference || '', money(p.amount)].forEach(v => tr.appendChild(cell(v)));
+      payBody.appendChild(tr);
+    });
+  }
+
+  $('#acctForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#acctMsg');
+    const v = cleanPayload(form);
+    const { error } = await client.from('accounts').insert({
+      name: v.name, kind: v.kind,
+      opening_balance: round2(Number(v.opening_balance || 0)),
+      opening_date: v.opening_date || todayISO()
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    form.elements.opening_date.value = todayISO();
+    await loadFinance();
+    flash(msg, 'Account saved.', true);
+  });
+
+  // Statement import: CSV-style lines, date,reference,description,amount
+  function parseStatement(text) {
+    const rows = [];
+    const errors = [];
+    text.split(/\r?\n/).forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line) return;
+      const parts = line.split(',').map(s => s.trim());
+      let date = parts[0] || '';
+      const dm = date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (dm) date = dm[3] + '-' + dm[2] + '-' + dm[1];
+      const amount = Number(String(parts[parts.length - 1] || '').replace(/,/g, ''));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || parts.length < 4 || !Number.isFinite(amount)) {
+        if (i === 0 && /date/i.test(line)) return; // header row
+        errors.push('Line ' + (i + 1) + ' could not be read.');
+        return;
+      }
+      rows.push({
+        txn_date: date,
+        reference: parts[1] || null,
+        description: parts.slice(2, -1).join(', ') || null,
+        amount: round2(amount)
+      });
+    });
+    return { rows, errors };
+  }
+
+  $('#stmtForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#stmtMsg');
+    const v = cleanPayload(form);
+    if (!v.account_id) { flash(msg, 'Choose the account this statement belongs to.', false); return; }
+    const { rows, errors } = parseStatement(form.elements.statement_text.value || '');
+    if (errors.length) { flash(msg, errors.slice(0, 3).join(' ') + ' Nothing was imported. Fix these lines and try again.', false); return; }
+    if (!rows.length) { flash(msg, 'No lines found to import.', false); return; }
+
+    const existing = await client.from('statement_lines').select('txn_date, reference, amount').eq('account_id', v.account_id);
+    if (existing.error) { flash(msg, friendly(existing.error), false); return; }
+    const key = (d, r, a) => [d, r || '', round2(Number(a))].join('|');
+    const seen = new Set(existing.data.map(x => key(x.txn_date, x.reference, x.amount)));
+    const fresh = rows.filter(r => !seen.has(key(r.txn_date, r.reference, r.amount)));
+    if (fresh.length) {
+      const { error } = await client.from('statement_lines').insert(fresh.map(r => ({ ...r, account_id: v.account_id })));
+      if (error) { flash(msg, friendly(error), false); return; }
+    }
+    form.elements.statement_text.value = '';
+    flash(msg, fresh.length + (fresh.length === 1 ? ' line' : ' lines') + ' imported. ' +
+      (rows.length - fresh.length) + ' already on file and skipped.', true);
+    await loadAccounts();
+  });
+
+  $('#reconcileBtn').addEventListener('click', async () => {
+    const msg = $('#recMsg');
+    const accountId = $('#stmtAccount').value;
+    if (!accountId) { flash(msg, 'Choose an account first.', false); return; }
+    const [lines, pays, used] = await Promise.all([
+      client.from('statement_lines').select('id, txn_date, reference, amount')
+        .eq('account_id', accountId).is('matched_payment_id', null).gt('amount', 0),
+      client.from('payments').select('id, payment_date, amount, reference').eq('account_id', accountId),
+      client.from('statement_lines').select('matched_payment_id').eq('account_id', accountId).not('matched_payment_id', 'is', null)
+    ]);
+    const err = lines.error || pays.error || used.error;
+    if (err) { flash(msg, friendly(err), false); return; }
+
+    const taken = new Set(used.data.map(x => x.matched_payment_id));
+    const free = pays.data.filter(p => !taken.has(p.id));
+    let matched = 0;
+    for (const line of lines.data) {
+      const hits = free.filter(p => !p.used && round2(Number(p.amount)) === round2(Number(line.amount))
+        && Math.abs(daysBetween(p.payment_date, line.txn_date)) <= 3);
+      hits.sort((a, b) =>
+        Number(Boolean(b.reference) && b.reference === line.reference) -
+        Number(Boolean(a.reference) && a.reference === line.reference));
+      const pick = hits[0];
+      if (!pick) continue;
+      const { error } = await client.from('statement_lines').update({ matched_payment_id: pick.id }).eq('id', line.id);
+      if (error) { flash(msg, friendly(error), false); return; }
+      pick.used = true;
+      matched++;
+    }
+    const leftLines = lines.data.length - matched;
+    const leftPays = free.filter(p => !p.used).length;
+    flash(msg, matched + ' matched. ' + leftLines + ' money-in statement line(s) and ' +
+      leftPays + ' payment(s) still need checking.', true);
+    await loadAccounts();
+  });
 
   // ---------- Forms ----------
   const tableFor = {
