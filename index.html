@@ -81,6 +81,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
     <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
     <button role="tab" data-tab="corrections" aria-selected="false" data-manager-only class="hidden">Corrections</button>
+    <button role="tab" data-tab="history" aria-selected="false" data-audit-only class="hidden">History</button>
   </nav>
 
   <!-- Daily check -->
@@ -307,6 +308,35 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <tbody id="corrEggBody"></tbody>
         </table>
       </div>
+    </div>
+  </section>
+  <!-- History (managers, directors, admins and auditors) -->
+  <section class="card hidden" data-panel="history" data-audit-only>
+    <h2>Change history</h2>
+    <p class="muted">Every addition, correction and deletion, with who made it and when. Entries cannot be changed or removed.</p>
+    <div class="grid">
+      <label>From<input type="date" id="histFrom"></label>
+      <label>To<input type="date" id="histTo"></label>
+      <label class="full">Type of record<select id="histTable">
+        <option value="">All records</option>
+        <option value="daily_checks">Daily check</option>
+        <option value="mortality">Mortality</option>
+        <option value="egg_collections">Eggs</option>
+        <option value="medicine_doses">Medicine given</option>
+        <option value="flocks">Flocks</option>
+        <option value="handlers">Handlers</option>
+        <option value="medicines">Medicines</option>
+        <option value="profiles">Users</option>
+        <option value="coops">Coops</option>
+      </select></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="histLoad">Show history</button></div>
+    <div class="msg" id="histMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>When</th><th>Who</th><th>Type</th><th>Record</th><th>Change</th></tr></thead>
+        <tbody id="histBody"></tbody>
+      </table>
     </div>
   </section>
 </main>
@@ -706,6 +736,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $('#who').textContent = profile.full_name + ' · ' + profile.role;
     const canManage = ['admin', 'manager'].includes(profile.role);
     $$('[data-manager-only]').forEach(el => show(el, canManage));
+    const canAudit = ['admin', 'manager', 'director', 'auditor'].includes(profile.role);
+    $$('[data-audit-only]').forEach(el => show(el, canAudit));
+    $('#histTo').value = todayISO();
+    $('#histFrom').value = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
     show($('#signout'), true);
     show($('#login'), false);
     show($('#app'), true);
@@ -883,6 +917,66 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadSummary();
   });
 
+  // ---------- History (managers, directors, admins and auditors) ----------
+  const TABLE_LABEL = {
+    daily_checks: 'Daily check',
+    mortality: 'Mortality',
+    egg_collections: 'Eggs',
+    medicine_doses: 'Medicine given',
+    flocks: 'Flock',
+    handlers: 'Handler',
+    medicines: 'Medicine',
+    profiles: 'User',
+    coops: 'Coop'
+  };
+
+  async function loadHistory() {
+    if (!navigator.onLine) { flash($('#histMsg'), 'History needs an internet connection.', false); return; }
+    const from = $('#histFrom').value;
+    const to = $('#histTo').value;
+    const table = $('#histTable').value;
+    let q = client.from('audit_log').select('*').order('changed_at', { ascending: false }).limit(300);
+    if (from) q = q.gte('changed_at', from + 'T00:00:00');
+    if (to) q = q.lte('changed_at', to + 'T23:59:59');
+    if (table) q = q.eq('table_name', table);
+    const { data, error } = await q;
+    if (error) { flash($('#histMsg'), friendly(error), false); return; }
+    renderHistory(data);
+    flash($('#histMsg'), data.length === 300
+      ? 'Showing the 300 most recent entries. Narrow the dates to see older ones.'
+      : data.length + (data.length === 1 ? ' entry found.' : ' entries found.'), true);
+  }
+
+  function describeChange(row) {
+    if (row.action === 'INSERT') return 'New record added';
+    if (row.action === 'DELETE') return 'Record deleted';
+    const parts = Object.entries(row.changes || {}).map(([field, v]) =>
+      field.replaceAll('_', ' ') + ': ' + (v.old ?? '—') + ' → ' + (v.new ?? '—'));
+    return parts.join('; ') || 'No change';
+  }
+
+  function describeRecord(row) {
+    const v = row.new_values || row.old_values || {};
+    const coop = coops.find(c => String(c.id) === String(v.coop_id));
+    const parts = [v.record_date || v.given_on || '', coop ? coop.code : '', v.full_name || v.code || v.name || ''];
+    return parts.filter(Boolean).join(' · ') || String(row.record_id).slice(0, 8);
+  }
+
+  function renderHistory(rows) {
+    const body = $('#histBody');
+    body.innerHTML = '';
+    if (!rows.length) { emptyRow(body, 5, 'No history found for these filters.'); return; }
+    rows.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(new Date(r.changed_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })));
+      tr.appendChild(cell(r.changed_by_name || 'Database (no user)'));
+      tr.appendChild(cell(TABLE_LABEL[r.table_name] || r.table_name));
+      tr.appendChild(cell(describeRecord(r)));
+      tr.appendChild(cell(describeChange(r)));
+      body.appendChild(tr);
+    });
+  }
+
   // ---------- Forms ----------
   const tableFor = {
     daily: 'daily_checks',
@@ -971,6 +1065,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   window.addEventListener('offline', updateSyncBar);
   $('#retryFailed').addEventListener('click', retryFailed);
   $('#corrLoad').addEventListener('click', () => loadCorrections());
+  $('#histLoad').addEventListener('click', () => loadHistory());
   setInterval(() => { flushQueue(); }, 60000);
 
   // ---------- Start ----------
