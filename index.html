@@ -75,6 +75,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
     <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
     <button role="tab" data-tab="today" aria-selected="false">Today</button>
+    <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
+    <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
   </nav>
 
   <!-- Daily check -->
@@ -84,6 +86,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <div class="grid">
         <label>Date<input type="date" name="record_date" required></label>
         <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Handler<select name="handler_id" class="handlerSelect"></select></label>
         <label>Temperature morning (°C)<input type="number" step="0.1" name="temp_am_c" inputmode="decimal"></label>
         <label>Temperature late afternoon (°C)<input type="number" step="0.1" name="temp_pm_c" inputmode="decimal"></label>
         <label>Feed used (kg)<input type="number" step="0.01" min="0" name="feed_kg" inputmode="decimal"></label>
@@ -123,6 +126,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <div class="grid">
         <label>Date<input type="date" name="record_date" required></label>
         <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Collected by<select name="collected_by" class="handlerSelect"></select></label>
+        <label>Sorted by<select name="sorted_by" class="handlerSelect"></select></label>
         <label>Total eggs collected<input type="number" min="0" step="1" name="total_eggs" required inputmode="numeric"></label>
         <label>Full crates (30 each)<input type="number" min="0" step="1" name="full_crates" inputmode="numeric"></label>
         <label>Loose eggs<input type="number" min="0" step="1" name="loose_eggs" inputmode="numeric"></label>
@@ -167,6 +172,54 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     </div>
     <p class="muted" id="summaryEmpty"></p>
   </section>
+
+  <!-- Flocks (managers and admins) -->
+  <section class="card hidden" data-panel="flocks" data-manager-only>
+    <h2>Add a flock</h2>
+    <p class="muted">Adding a flock to a coop closes that coop's previous active flock on the placement date.</p>
+    <form data-form="flock">
+      <div class="grid">
+        <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Bird type<select name="bird_type" required>
+          <option value="layer">Layer</option><option value="broiler">Broiler</option>
+        </select></label>
+        <label>Breed or strain<input type="text" name="breed" placeholder="Isa Brown, Cobb 500 ..."></label>
+        <label>Placed on<input type="date" name="placed_on" required></label>
+        <label>Birds placed<input type="number" min="1" step="1" name="placed_count" required inputmode="numeric"></label>
+        <label>Source<input type="text" name="source" placeholder="Hatchery or supplier"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save flock</button></div>
+      <div class="msg" data-msg></div>
+    </form>
+    <h2 style="margin-top:20px">Flocks</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Code</th><th>Coop</th><th>Type</th><th>Breed</th><th>Placed</th><th>Birds</th><th>Status</th></tr></thead>
+        <tbody id="flockBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Handlers (managers and admins) -->
+  <section class="card hidden" data-panel="handlers" data-manager-only>
+    <h2>Add a coop handler</h2>
+    <form data-form="handler">
+      <div class="grid">
+        <label>Full name<input type="text" name="full_name" required></label>
+        <label>Phone<input type="tel" name="phone" inputmode="tel"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save handler</button></div>
+      <div class="msg" data-msg></div>
+    </form>
+    <h2 style="margin-top:20px">Handlers</h2>
+    <div class="msg" id="handlerMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th></th></tr></thead>
+        <tbody id="handlerBody"></tbody>
+      </table>
+    </div>
+  </section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
@@ -184,6 +237,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   let coops = [];
   let medicines = [];
   let flockByCoop = {};
+  let handlers = [];
 
   function show(el, on) { el.classList.toggle('hidden', !on); }
 
@@ -231,6 +285,98 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       sel.add(new Option('Select medicine', ''));
       medicines.forEach(m => sel.add(new Option(m.name + ' (' + m.kind + ')', m.id)));
     });
+    await loadManagement();
+  }
+
+  // Handlers and flock list. Loaded with the reference data.
+  async function loadManagement() {
+    const [h, fl] = await Promise.all([
+      client.from('handlers').select('id, full_name, phone, active').order('full_name'),
+      client.from('flocks').select('id, code, bird_type, breed, placed_on, placed_count, status, coops(code)').order('placed_on', { ascending: false })
+    ]);
+    if (h.error) throw h.error;
+    if (fl.error) throw fl.error;
+    handlers = h.data;
+
+    $$('.handlerSelect').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option('Not recorded', ''));
+      handlers.filter(x => x.active).forEach(x => sel.add(new Option(x.full_name, x.id)));
+      sel.value = keep;
+    });
+
+    const cell = (text) => { const td = document.createElement('td'); td.textContent = text ?? ''; return td; };
+
+    const fb = $('#flockBody');
+    fb.innerHTML = '';
+    fl.data.forEach(f => {
+      const tr = document.createElement('tr');
+      [f.code, f.coops ? f.coops.code : '', f.bird_type, f.breed, f.placed_on, f.placed_count, f.status]
+        .forEach(v => tr.appendChild(cell(v)));
+      fb.appendChild(tr);
+    });
+
+    const hb = $('#handlerBody');
+    hb.innerHTML = '';
+    handlers.forEach(h => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(h.full_name));
+      tr.appendChild(cell(h.phone));
+      tr.appendChild(cell(h.active ? 'Active' : 'Inactive'));
+      const td = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.className = 'btn secondary';
+      btn.type = 'button';
+      btn.textContent = h.active ? 'Deactivate' : 'Reactivate';
+      btn.addEventListener('click', () => setHandlerActive(h.id, !h.active));
+      td.appendChild(btn);
+      tr.appendChild(td);
+      hb.appendChild(tr);
+    });
+  }
+
+  async function saveFlock(form, msg) {
+    const v = cleanPayload(form);
+    const coop = coops.find(c => String(c.id) === String(v.coop_id));
+    const code = (v.bird_type === 'layer' ? 'L' : 'B') + '-' + v.placed_on.replaceAll('-', '') + '-' + (coop ? coop.code : 'X');
+    const { data, error } = await client.from('flocks').insert({
+      code,
+      coop_id: Number(v.coop_id),
+      bird_type: v.bird_type,
+      breed: v.breed,
+      placed_on: v.placed_on,
+      placed_count: Number(v.placed_count),
+      source: v.source,
+      status: 'active'
+    }).select('id').single();
+    if (error) { flash(msg, friendly(error), false); return; }
+
+    // Close the coop's previous active flock, leaving the new one open.
+    const closeOld = await client.from('flocks')
+      .update({ status: 'closed', closed_on: v.placed_on })
+      .eq('coop_id', Number(v.coop_id)).eq('status', 'active').neq('id', data.id);
+    if (closeOld.error) { flash(msg, friendly(closeOld.error), false); return; }
+
+    flash(msg, 'Flock saved.', true);
+    form.reset();
+    $$('input[name="placed_on"]', form).forEach(i => { i.value = todayISO(); });
+    await loadReference();
+  }
+
+  async function saveHandler(form, msg) {
+    const v = cleanPayload(form);
+    const { error } = await client.from('handlers').insert({ full_name: v.full_name, phone: v.phone });
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Handler added.', true);
+    form.reset();
+    await loadManagement();
+  }
+
+  async function setHandlerActive(id, active) {
+    const { error } = await client.from('handlers').update({ active }).eq('id', id);
+    if (error) { flash($('#handlerMsg'), friendly(error), false); return; }
+    await loadManagement();
   }
 
   async function startSession(session) {
@@ -244,6 +390,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     }
     profile = data;
     $('#who').textContent = profile.full_name + ' · ' + profile.role;
+    const canManage = ['admin', 'manager'].includes(profile.role);
+    $$('[data-manager-only]').forEach(el => show(el, canManage));
     show($('#signout'), true);
     show($('#login'), false);
     show($('#app'), true);
@@ -281,6 +429,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       e.preventDefault();
       const kind = form.dataset.form;
       const msg = $('[data-msg]', form);
+      if (kind === 'flock') { await saveFlock(form, msg); return; }
+      if (kind === 'handler') { await saveHandler(form, msg); return; }
       const payload = cleanPayload(form);
       if (payload.coop_id) {
         payload.flock_id = flockByCoop[payload.coop_id] || null;
