@@ -183,6 +183,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   let profile = null;
   let coops = [];
   let medicines = [];
+  let flockByCoop = {};
 
   function show(el, on) { el.classList.toggle('hidden', !on); }
 
@@ -208,14 +209,18 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
 
   async function loadReference() {
-    const [c, m] = await Promise.all([
+    const [c, m, f] = await Promise.all([
       client.from('coops').select('id, code, name').eq('active', true).order('id'),
-      client.from('medicines').select('id, name, kind, unit, withdrawal_days').eq('active', true).order('name')
+      client.from('medicines').select('id, name, kind, unit, withdrawal_days').eq('active', true).order('name'),
+      client.from('flocks').select('id, coop_id, code').eq('status', 'active')
     ]);
     if (c.error) throw c.error;
     if (m.error) throw m.error;
+    if (f.error) throw f.error;
     coops = c.data;
     medicines = m.data;
+    flockByCoop = {};
+    f.data.forEach(fl => { flockByCoop[fl.coop_id] = fl.id; });
 
     $$('.coopSelect').forEach(sel => {
       sel.innerHTML = '';
@@ -277,6 +282,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const kind = form.dataset.form;
       const msg = $('[data-msg]', form);
       const payload = cleanPayload(form);
+      if (payload.coop_id) {
+        payload.flock_id = flockByCoop[payload.coop_id] || null;
+        if (!payload.flock_id) {
+          flash(msg, 'This coop has no active flock. Ask a manager to add one before saving.', false);
+          return;
+        }
+      }
       const btn = $('button[type="submit"]', form);
       btn.disabled = true;
       const { error } = await client.from(tableFor[kind]).insert(payload);
