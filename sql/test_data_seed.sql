@@ -7,17 +7,17 @@
 -- Withdrawal periods on medicines are still placeholders (0 days).
 -- =====================================================================
 
--- 1. Test flocks: layers in C1-C5, broilers in C6-C9
+-- 1. Test flocks: layers in C1-C8, broiler in C9
 insert into flocks (code, coop_id, bird_type, breed, placed_on, placed_count, source) values
 ('TEST-L-C1', (select id from coops where code='C1'), 'layer',   'Isa Brown (test)',  '2026-09-01', 2200, 'TEST DATA'),
 ('TEST-L-C2', (select id from coops where code='C2'), 'layer',   'Isa Brown (test)',  '2026-09-01', 2200, 'TEST DATA'),
 ('TEST-L-C3', (select id from coops where code='C3'), 'layer',   'Lohmann (test)',    '2026-09-15', 2200, 'TEST DATA'),
 ('TEST-L-C4', (select id from coops where code='C4'), 'layer',   'Lohmann (test)',    '2026-09-15', 2200, 'TEST DATA'),
 ('TEST-L-C5', (select id from coops where code='C5'), 'layer',   'Isa Brown (test)',  '2026-10-01', 2200, 'TEST DATA'),
-('TEST-B-C6', (select id from coops where code='C6'), 'broiler', 'Cobb 500 (test)',   '2026-10-20', 1100, 'TEST DATA'),
-('TEST-B-C7', (select id from coops where code='C7'), 'broiler', 'Cobb 500 (test)',   '2026-10-20', 1100, 'TEST DATA'),
-('TEST-B-C8', (select id from coops where code='C8'), 'broiler', 'Ross 308 (test)',   '2026-11-03', 1100, 'TEST DATA'),
-('TEST-B-C9', (select id from coops where code='C9'), 'broiler', 'Ross 308 (test)',   '2026-11-03', 1100, 'TEST DATA');
+('TEST-L-C6', (select id from coops where code='C6'), 'layer',   'Lohmann (test)',    '2026-10-01', 2200, 'TEST DATA'),
+('TEST-L-C7', (select id from coops where code='C7'), 'layer',   'Isa Brown (test)',  '2026-10-15', 2200, 'TEST DATA'),
+('TEST-L-C8', (select id from coops where code='C8'), 'layer',   'Lohmann (test)',    '2026-10-15', 2200, 'TEST DATA'),
+('TEST-B-C9', (select id from coops where code='C9'), 'broiler', 'Cobb 500 (test)',   '2026-10-20', 1100, 'TEST DATA');
 
 -- 2. Daily checks: temperatures, feed and water, every day for 14 days (25 Nov to 8 Dec)
 --    C1 already has a test row for 8 Dec from earlier, so that one day is skipped.
@@ -64,7 +64,7 @@ from base;
 insert into medicine_doses (given_on, given_time, coop_id, flock_id, medicine_id, quantity, unit, lot_number, expiry_date) values
 ('2026-11-30', '09:00', (select id from coops where code='C1'), (select id from flocks where code='TEST-L-C1'),
    (select id from medicines where name='Newcastle disease vaccine'), 2200, 'doses', 'TEST-LOT-01', '2027-06-30'),
-('2026-12-03', '10:30', (select id from coops where code='C6'), (select id from flocks where code='TEST-B-C6'),
+('2026-12-03', '10:30', (select id from coops where code='C9'), (select id from flocks where code='TEST-B-C9'),
    (select id from medicines where name='Oxytetracycline'), 50, 'ml', 'TEST-LOT-02', '2027-03-31'),
 ('2026-12-05', '08:15', (select id from coops where code='C2'), (select id from flocks where code='TEST-L-C2'),
    (select id from medicines where name='Multivitamin (ADE)'), 100, 'ml', 'TEST-LOT-03', '2027-09-30');
