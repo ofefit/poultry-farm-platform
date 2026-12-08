@@ -80,6 +80,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
     <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
+    <button role="tab" data-tab="corrections" aria-selected="false" data-manager-only class="hidden">Corrections</button>
   </nav>
 
   <!-- Daily check -->
@@ -259,6 +260,53 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <thead><tr><th>Name</th><th>Kind</th><th>Unit</th><th>Withdrawal days</th><th></th></tr></thead>
         <tbody id="medicineBody"></tbody>
       </table>
+    </div>
+  </section>
+  <!-- Corrections (managers and admins) -->
+  <section class="card hidden" data-panel="corrections" data-manager-only>
+    <h2>Correct a day's records</h2>
+    <p class="muted">Use this to fix a record entered wrongly. The new values replace the old ones. Nothing is deleted.</p>
+    <div class="grid">
+      <label>Date<input type="date" id="corrDate"></label>
+      <label>Coop<select id="corrCoop" class="coopSelect"></select></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="corrLoad">Load records</button></div>
+    <div class="msg" id="corrMsg"></div>
+
+    <div id="corrArea" class="hidden">
+      <h2 style="margin-top:20px">Daily check</h2>
+      <p class="muted" id="corrDailyEmpty"></p>
+      <form id="corrDailyForm" class="hidden">
+        <div class="grid">
+          <label>Temperature morning (°C)<input type="number" step="0.1" name="temp_am_c" inputmode="decimal"></label>
+          <label>Temperature late afternoon (°C)<input type="number" step="0.1" name="temp_pm_c" inputmode="decimal"></label>
+          <label>Feed used (kg)<input type="number" step="0.01" min="0" name="feed_kg" inputmode="decimal"></label>
+          <label>Feed type<select name="feed_type">
+            <option value="">Select</option>
+            <option>Starter</option><option>Grower</option><option>Finisher</option><option>Layer mash</option><option>Pre-layer</option>
+          </select></label>
+          <label>Water used (litres)<input type="number" step="0.01" min="0" name="water_l" inputmode="decimal"></label>
+          <label>Handler<select name="handler_id" class="handlerSelect"></select></label>
+          <label class="full">Notes<textarea name="notes"></textarea></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Save daily check</button></div>
+      </form>
+
+      <h2 style="margin-top:20px">Mortality</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Birds dead</th><th>Cause</th><th></th></tr></thead>
+          <tbody id="corrMortBody"></tbody>
+        </table>
+      </div>
+
+      <h2 style="margin-top:20px">Eggs</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Total</th><th>Crates</th><th>Loose</th><th>Cracked</th><th>Dirty</th><th>Small</th><th>Rejects</th><th></th></tr></thead>
+          <tbody id="corrEggBody"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 </main>
@@ -690,6 +738,150 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     });
   }
 
+  // ---------- Corrections (managers and admins) ----------
+  const EGG_FIELDS = ['total_eggs', 'full_crates', 'loose_eggs', 'cracked', 'dirty', 'small', 'rejects'];
+  const CAUSES = ['Unknown', 'Disease', 'Heat', 'Injury', 'Culled', 'Other'];
+
+  function emptyRow(body, colspan, text) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = colspan;
+    td.className = 'muted';
+    td.textContent = text;
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
+
+  function numberInput(value, label, width) {
+    const inp = document.createElement('input');
+    inp.type = 'number';
+    inp.min = '0';
+    inp.step = '1';
+    inp.value = value ?? 0;
+    inp.style.width = width;
+    inp.setAttribute('aria-label', label);
+    return inp;
+  }
+
+  async function loadCorrections() {
+    if (!navigator.onLine) { flash($('#corrMsg'), 'Corrections need an internet connection.', false); return; }
+    const date = $('#corrDate').value;
+    const coopId = $('#corrCoop').value;
+    if (!date || !coopId) { flash($('#corrMsg'), 'Choose a date and a coop.', false); return; }
+
+    const [d, m, e] = await Promise.all([
+      client.from('daily_checks').select('*').eq('record_date', date).eq('coop_id', coopId).maybeSingle(),
+      client.from('mortality').select('*').eq('record_date', date).eq('coop_id', coopId).order('entered_at'),
+      client.from('egg_collections').select('*').eq('record_date', date).eq('coop_id', coopId).order('entered_at')
+    ]);
+    const err = d.error || m.error || e.error;
+    if (err) { flash($('#corrMsg'), friendly(err), false); return; }
+
+    show($('#corrArea'), true);
+    renderCorrDaily(d.data);
+    renderCorrMortality(m.data);
+    renderCorrEggs(e.data);
+    flash($('#corrMsg'), 'Records loaded.', true);
+  }
+
+  function renderCorrDaily(row) {
+    const form = $('#corrDailyForm');
+    const empty = $('#corrDailyEmpty');
+    form.reset();
+    if (!row) {
+      show(form, false);
+      empty.textContent = 'No daily check saved for this coop and date. Use the Daily check tab to add one.';
+      return;
+    }
+    empty.textContent = '';
+    show(form, true);
+    ['temp_am_c', 'temp_pm_c', 'feed_kg', 'feed_type', 'water_l', 'notes', 'handler_id'].forEach(k => {
+      const el = form.elements[k];
+      if (el) el.value = row[k] ?? '';
+    });
+    form.dataset.id = row.id;
+  }
+
+  function renderCorrMortality(rows) {
+    const body = $('#corrMortBody');
+    body.innerHTML = '';
+    if (!rows.length) { emptyRow(body, 3, 'No mortality recorded for this day.'); return; }
+    rows.forEach(r => {
+      const tr = document.createElement('tr');
+      const deaths = numberInput(r.deaths, 'Birds dead', '90px');
+      const cause = document.createElement('select');
+      CAUSES.forEach(c => cause.add(new Option(c, c)));
+      cause.value = r.cause || 'Unknown';
+      const tdD = document.createElement('td'); tdD.appendChild(deaths);
+      const tdC = document.createElement('td'); tdC.appendChild(cause);
+      const tdS = document.createElement('td');
+      tdS.appendChild(button('Save', () => {
+        const n = parseInt(deaths.value, 10);
+        if (Number.isNaN(n) || n < 0) { flash($('#corrMsg'), 'Enter 0 or more birds.', false); return; }
+        updateRow('mortality', r.id, { deaths: n, cause: cause.value });
+      }));
+      tr.append(tdD, tdC, tdS);
+      body.appendChild(tr);
+    });
+  }
+
+  function renderCorrEggs(rows) {
+    const body = $('#corrEggBody');
+    body.innerHTML = '';
+    if (!rows.length) { emptyRow(body, 8, 'No egg collection recorded for this day.'); return; }
+    rows.forEach(r => {
+      const tr = document.createElement('tr');
+      const inputs = {};
+      EGG_FIELDS.forEach(f => {
+        const td = document.createElement('td');
+        inputs[f] = numberInput(r[f], f.replaceAll('_', ' '), '80px');
+        td.appendChild(inputs[f]);
+        tr.appendChild(td);
+      });
+      const tdS = document.createElement('td');
+      tdS.appendChild(button('Save', () => {
+        const changes = {};
+        for (const f of EGG_FIELDS) {
+          const n = parseInt(inputs[f].value, 10);
+          if (Number.isNaN(n) || n < 0) { flash($('#corrMsg'), 'Every egg count must be 0 or more.', false); return; }
+          changes[f] = n;
+        }
+        updateRow('egg_collections', r.id, changes);
+      }));
+      tr.appendChild(tdS);
+      body.appendChild(tr);
+    });
+  }
+
+  async function updateRow(table, id, changes) {
+    if (!navigator.onLine) { flash($('#corrMsg'), 'Corrections need an internet connection.', false); return; }
+    const { error } = await client.from(table).update(changes).eq('id', id);
+    if (error) { flash($('#corrMsg'), friendly(error), false); return; }
+    await loadCorrections();
+    flash($('#corrMsg'), 'Correction saved.', true);
+    await loadSummary();
+  }
+
+  $('#corrDailyForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    if (!navigator.onLine) { flash($('#corrMsg'), 'Corrections need an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('daily_checks').update({
+      temp_am_c: v.temp_am_c,
+      temp_pm_c: v.temp_pm_c,
+      feed_kg: v.feed_kg,
+      feed_type: v.feed_type,
+      water_l: v.water_l,
+      notes: v.notes,
+      handler_id: v.handler_id
+    }).eq('id', form.dataset.id);
+    if (error) { flash($('#corrMsg'), friendly(error), false); return; }
+    await loadCorrections();
+    flash($('#corrMsg'), 'Correction saved.', true);
+    await loadSummary();
+  });
+
   // ---------- Forms ----------
   const tableFor = {
     daily: 'daily_checks',
@@ -777,6 +969,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   window.addEventListener('online', async () => { updateSyncBar(); await flushQueue(); });
   window.addEventListener('offline', updateSyncBar);
   $('#retryFailed').addEventListener('click', retryFailed);
+  $('#corrLoad').addEventListener('click', () => loadCorrections());
   setInterval(() => { flushQueue(); }, 60000);
 
   // ---------- Start ----------
