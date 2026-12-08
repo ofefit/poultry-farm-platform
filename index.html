@@ -426,7 +426,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <h2 style="margin-top:20px">Recent payments</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Date</th><th>Customer</th><th>Amount</th><th>Method</th><th>Account</th><th>Reference</th></tr></thead>
+        <thead><tr><th>Date</th><th>Customer</th><th>Amount</th><th>Method</th><th>Account</th><th>Reference</th><th></th></tr></thead>
         <tbody id="payBody"></tbody>
       </table>
     </div>
@@ -1457,12 +1457,92 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         r.status === 'void' ? 'Void' : (Number(r.balance) <= 0 ? 'Paid' : (Number(r.paid) > 0 ? 'Part paid' : 'Unpaid'))]
         .forEach(v => tr.appendChild(cell(v)));
       const td = document.createElement('td');
+      if (r.status !== 'void') td.appendChild(button('Send', () => sendInvoice(r)));
       if (r.status === 'open' && Number(r.paid) === 0 && SALES_WRITE.includes(profile.role)) {
         td.appendChild(button('Void', () => voidInvoice(r)));
       }
       tr.appendChild(td);
       body.appendChild(tr);
     });
+  }
+
+  // ---------- Sending invoices and receipts by WhatsApp ----------
+  // Opens WhatsApp with the message filled in. The user taps Send.
+  // Change FARM_NAME to the farm's real name before go-live.
+  const FARM_NAME = 'Poultry Farm';
+
+  function whatsappNumber(phone) {
+    let d = String(phone || '').replace(/\D/g, '');
+    if (d.startsWith('0')) d = '233' + d.slice(1);
+    return d;
+  }
+
+  function openWhatsApp(phone, text) {
+    const num = whatsappNumber(phone);
+    window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  }
+
+  async function sendInvoice(r) {
+    const msg = $('#invMsg');
+    const cust = finCustomers.find(c => c.id === r.customer_id);
+    if (!cust || !cust.phone) { flash(msg, 'This customer has no phone number. Add it on the Customers tab first.', false); return; }
+    const { data: lines, error } = await client.from('invoice_lines')
+      .select('quantity, unit_price, line_total, products(name)').eq('invoice_id', r.invoice_id);
+    if (error) { flash(msg, friendly(error), false); return; }
+
+    const items = lines.map(l => '- ' + l.products.name + ': ' + l.quantity + ' x ' +
+      money(l.unit_price) + ' = ' + money(l.line_total)).join('\n');
+    const text = [
+      FARM_NAME,
+      'Invoice ' + r.invoice_no,
+      'Date: ' + r.invoice_date + '    Due: ' + r.due_date,
+      'To: ' + cust.name,
+      '',
+      items,
+      '',
+      'Total: ' + money(r.total),
+      'Paid so far: ' + money(r.paid),
+      'Balance due: ' + money(r.balance),
+      '',
+      'Thank you for your business.'
+    ].join('\n');
+    openWhatsApp(cust.phone, text);
+    flash(msg, 'WhatsApp opened for ' + r.invoice_no + '. Tap Send in WhatsApp to deliver it.', true);
+  }
+
+  async function sendReceipt(p) {
+    const msg = $('#payMsg');
+    const cust = finCustomers.find(c => c.id === p.customer_id);
+    if (!cust || !cust.phone) { flash(msg, 'This customer has no phone number. Add it on the Customers tab first.', false); return; }
+    const acct = finAccounts.find(a => a.id === p.account_id);
+    const [alloc, owed] = await Promise.all([
+      client.from('payment_allocations').select('amount, invoices(invoice_no)').eq('payment_id', p.id),
+      client.from('v_customer_balance').select('owed').eq('customer_id', p.customer_id).maybeSingle()
+    ]);
+    if (alloc.error || owed.error) { flash(msg, friendly(alloc.error || owed.error), false); return; }
+
+    const applied = alloc.data.map(a => '- ' + a.invoices.invoice_no + ': ' + money(a.amount));
+    const balance = owed.data ? Number(owed.data.owed) : 0;
+    const balanceLine = balance < 0
+      ? 'Credit held for you: ' + money(-balance)
+      : 'Balance still owing: ' + money(balance);
+    const text = [
+      FARM_NAME,
+      'Receipt',
+      'Date: ' + p.payment_date,
+      'Received from: ' + cust.name,
+      'Amount received: ' + money(p.amount),
+      'Method: ' + p.method + (p.reference ? ' (ref ' + p.reference + ')' : ''),
+      acct ? 'Received into: ' + acct.name : '',
+      '',
+      applied.length ? 'Applied to:\n' + applied.join('\n') : 'Held as credit.',
+      '',
+      balanceLine,
+      '',
+      'Thank you for your payment.'
+    ].filter(x => x !== '').join('\n');
+    openWhatsApp(cust.phone, text);
+    flash(msg, 'WhatsApp opened with the receipt. Tap Send in WhatsApp to deliver it.', true);
   }
 
   async function voidInvoice(r) {
@@ -1520,18 +1600,21 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   async function loadPayments() {
     const { data, error } = await client.from('payments')
-      .select('payment_date, amount, method, reference, customer_id, account_id')
+      .select('id, payment_date, amount, method, reference, customer_id, account_id')
       .order('payment_date', { ascending: false }).limit(50);
     if (error) throw error;
     const body = $('#payBody');
     body.innerHTML = '';
-    if (!data.length) { emptyRow(body, 6, 'No payments yet.'); return; }
+    if (!data.length) { emptyRow(body, 7, 'No payments yet.'); return; }
     data.forEach(p => {
       const cust = finCustomers.find(c => c.id === p.customer_id);
       const acct = finAccounts.find(a => a.id === p.account_id);
       const tr = document.createElement('tr');
       [p.payment_date, cust ? cust.name : '', money(p.amount), p.method, acct ? acct.name : '', p.reference || '']
         .forEach(v => tr.appendChild(cell(v)));
+      const td = document.createElement('td');
+      td.appendChild(button('Receipt', () => sendReceipt(p)));
+      tr.appendChild(td);
       body.appendChild(tr);
     });
   }
