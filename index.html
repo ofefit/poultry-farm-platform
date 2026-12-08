@@ -174,6 +174,18 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       </table>
     </div>
     <p class="muted" id="summaryEmpty"></p>
+    <div id="failedBox" class="hidden" style="margin-top:16px">
+      <h2 style="font-size:17px;margin:0 0 6px">Entries that could not upload</h2>
+      <p class="muted">These were saved on this phone, but the database refused them. Read the reason, then try again or discard.</p>
+      <div class="actions"><button class="btn secondary" type="button" id="retryFailed">Try again</button></div>
+      <div class="msg" id="failedMsg"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Form</th><th>Details</th><th>Reason</th><th></th></tr></thead>
+          <tbody id="failedBody"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <!-- Flocks (managers and admins) -->
@@ -349,10 +361,69 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const parts = [];
     if (!navigator.onLine) parts.push('You are offline. Entries are saved on this phone.');
     if (pending) parts.push(pending + (pending === 1 ? ' entry is' : ' entries are') + ' waiting to upload.');
-    if (failed) parts.push(failed + (failed === 1 ? ' entry' : ' entries') + ' could not upload. Tell a manager.');
+    if (failed) parts.push(failed + (failed === 1 ? ' entry' : ' entries') + ' could not upload. See the Today tab.');
     const bar = $('#syncBar');
     bar.textContent = parts.join(' ');
     bar.className = parts.length ? 'msg show ' + (failed ? 'err' : 'ok') : 'hidden';
+    renderFailed();
+  }
+
+  // ---------- Failed entries (shown on the Today tab) ----------
+  const FORM_LABEL = {
+    daily_checks: 'Daily check',
+    mortality: 'Mortality',
+    egg_collections: 'Eggs',
+    medicine_doses: 'Medicine'
+  };
+
+  function describeEntry(item) {
+    const p = item.payload;
+    const coop = coops.find(c => String(c.id) === String(p.coop_id));
+    const skip = ['coop_id', 'flock_id', 'record_date', 'given_on', 'entered_at', 'medicine_id'];
+    const parts = [p.record_date || p.given_on || '', coop ? coop.code : ''];
+    Object.keys(p).forEach(k => {
+      if (!skip.includes(k) && p[k] !== null && p[k] !== '') parts.push(k.replaceAll('_', ' ') + ' ' + p[k]);
+    });
+    return parts.filter(Boolean).join(' · ');
+  }
+
+  function renderFailed() {
+    const failed = getQueue()
+      .map((item, index) => ({ item, index }))
+      .filter(x => x.item.failed);
+    show($('#failedBox'), failed.length > 0);
+    const body = $('#failedBody');
+    body.innerHTML = '';
+    failed.forEach(({ item, index }) => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(FORM_LABEL[item.table] || item.table));
+      tr.appendChild(cell(describeEntry(item)));
+      tr.appendChild(cell(item.failed));
+      const td = document.createElement('td');
+      td.appendChild(button('Discard', () => discardFailed(index)));
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+  }
+
+  function discardFailed(index) {
+    const queue = getQueue();
+    if (!queue[index] || !queue[index].failed) return;
+    if (!window.confirm('Discard this entry? It will not be saved to the database.')) return;
+    queue.splice(index, 1);
+    setQueue(queue);
+    flash($('#failedMsg'), 'Entry discarded.', true);
+  }
+
+  async function retryFailed() {
+    if (!navigator.onLine) { flash($('#failedMsg'), 'Connect to the internet, then try again.', false); return; }
+    const queue = getQueue().map(x => { const { failed, ...rest } = x; return rest; });
+    setQueue(queue);
+    await flushQueue();
+    const still = getQueue().filter(x => x.failed).length;
+    flash($('#failedMsg'), still
+      ? still + (still === 1 ? ' entry' : ' entries') + ' still could not upload. The reason is shown below.'
+      : 'All entries uploaded.', !still);
   }
 
   // Save a record online, or queue it on the phone if the connection drops.
@@ -705,6 +776,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   // ---------- Connection changes ----------
   window.addEventListener('online', async () => { updateSyncBar(); await flushQueue(); });
   window.addEventListener('offline', updateSyncBar);
+  $('#retryFailed').addEventListener('click', retryFailed);
   setInterval(() => { flushQueue(); }, 60000);
 
   // ---------- Start ----------
