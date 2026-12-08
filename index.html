@@ -710,6 +710,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     show($('#login'), false);
     show($('#app'), true);
     $$('input[name="record_date"], input[name="given_on"]').forEach(i => { i.value = todayISO(); });
+    $('#corrDate').value = todayISO();
 
     try {
       await loadReference();
