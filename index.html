@@ -375,7 +375,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   <!-- Sales -->
   <section class="card hidden" data-panel="sales" data-finance-only>
-    <div data-sales-write>
+    <div data-sales-write id="invFormWrap">
       <h2>New invoice</h2>
       <form id="invForm">
         <div class="grid">
@@ -393,13 +393,16 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <div class="msg" id="invMsg"></div>
       </form>
     </div>
-    <h2 style="margin-top:20px">Recent invoices</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Total</th><th>Balance</th><th>Status</th><th></th></tr></thead>
-        <tbody id="invBody"></tbody>
-      </table>
+    <div id="invListWrap">
+      <h2 style="margin-top:20px">Recent invoices</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Total</th><th>Balance</th><th>Status</th><th></th></tr></thead>
+          <tbody id="invBody"></tbody>
+        </table>
+      </div>
     </div>
+    <div id="invDetail" class="hidden"></div>
   </section>
 
   <!-- Payments -->
@@ -1453,7 +1456,14 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     data.forEach(r => {
       const cust = finCustomers.find(c => c.id === r.customer_id);
       const tr = document.createElement('tr');
-      [r.invoice_no, r.invoice_date, cust ? cust.name : '', money(r.total), money(r.balance),
+      const first = document.createElement('td');
+      const link = document.createElement('a');
+      link.href = '#';
+      link.textContent = r.invoice_no;
+      link.addEventListener('click', (e) => { e.preventDefault(); showInvoice(r); });
+      first.appendChild(link);
+      tr.appendChild(first);
+      [r.invoice_date, cust ? cust.name : '', money(r.total), money(r.balance),
         r.status === 'void' ? 'Void' : (Number(r.balance) <= 0 ? 'Paid' : (Number(r.paid) > 0 ? 'Part paid' : 'Unpaid'))]
         .forEach(v => tr.appendChild(cell(v)));
       const td = document.createElement('td');
@@ -1482,8 +1492,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
   }
 
-  async function sendInvoice(r) {
-    const msg = $('#invMsg');
+  async function sendInvoice(r, msgSel = '#invMsg') {
+    const msg = $(msgSel);
     const cust = finCustomers.find(c => c.id === r.customer_id);
     if (!cust || !cust.phone) { flash(msg, 'This customer has no phone number. Add it on the Customers tab first.', false); return; }
     const { data: lines, error } = await client.from('invoice_lines')
@@ -1543,6 +1553,132 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     ].filter(x => x !== '').join('\n');
     openWhatsApp(cust.phone, text);
     flash(msg, 'WhatsApp opened with the receipt. Tap Send in WhatsApp to deliver it.', true);
+  }
+
+  // ---------- Invoice details page (Back returns to the list) ----------
+  function showInvoiceList() {
+    const box = $('#invDetail');
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    $('#invFormWrap').classList.remove('hidden');
+    $('#invListWrap').classList.remove('hidden');
+    loadInvoices();
+  }
+
+  function sectionTitle(text) {
+    const h = document.createElement('h2');
+    h.style.marginTop = '20px';
+    h.textContent = text;
+    return h;
+  }
+
+  function infoRow(label, value) {
+    const p = document.createElement('p');
+    const b = document.createElement('strong');
+    b.textContent = label + ': ';
+    p.append(b, document.createTextNode(String(value)));
+    return p;
+  }
+
+  function simpleTable(headers, rows, emptyText) {
+    const wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    headers.forEach(h => { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+    thead.appendChild(hr);
+    const tbody = document.createElement('tbody');
+    if (!rows.length) emptyRow(tbody, headers.length, emptyText);
+    rows.forEach(row => {
+      const tr = document.createElement('tr');
+      row.forEach(v => tr.appendChild(cell(v)));
+      tbody.appendChild(tr);
+    });
+    table.append(thead, tbody);
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  async function showInvoice(r) {
+    $('#invFormWrap').classList.add('hidden');
+    $('#invListWrap').classList.add('hidden');
+    const box = $('#invDetail');
+    box.innerHTML = '';
+    box.classList.remove('hidden');
+    const loading = document.createElement('p');
+    loading.className = 'muted';
+    loading.textContent = 'Loading invoice...';
+    box.appendChild(loading);
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    const [lines, allocs, crates] = await Promise.all([
+      client.from('invoice_lines').select('quantity, unit_price, line_total, products(name)').eq('invoice_id', r.invoice_id),
+      client.from('payment_allocations').select('amount, payments(payment_date, method, reference)').eq('invoice_id', r.invoice_id),
+      client.from('crate_movements').select('crates_out, crates_in').eq('invoice_id', r.invoice_id)
+    ]);
+    box.innerHTML = '';
+    const err = lines.error || allocs.error || crates.error;
+    if (err) {
+      const p = document.createElement('div');
+      p.className = 'msg err show';
+      p.textContent = friendly(err);
+      box.append(p);
+      return;
+    }
+
+    const cust = finCustomers.find(c => c.id === r.customer_id);
+    const status = r.status === 'void' ? 'Void'
+      : (Number(r.balance) <= 0 ? 'Paid' : (Number(r.paid) > 0 ? 'Part paid' : 'Unpaid'));
+
+    const top = document.createElement('div');
+    top.className = 'actions';
+    top.appendChild(button('← Back to invoices', showInvoiceList));
+    box.appendChild(top);
+
+    const h = document.createElement('h2');
+    h.textContent = 'Invoice ' + r.invoice_no;
+    box.appendChild(h);
+    box.appendChild(infoRow('Customer', cust ? cust.name : ''));
+    if (cust && cust.phone) box.appendChild(infoRow('Phone', cust.phone));
+    box.appendChild(infoRow('Invoice date', r.invoice_date));
+    box.appendChild(infoRow('Due date', r.due_date));
+    box.appendChild(infoRow('Status', status));
+
+    box.appendChild(sectionTitle('Items'));
+    box.appendChild(simpleTable(['Product', 'Quantity', 'Unit price', 'Line total'],
+      lines.data.map(l => [l.products ? l.products.name : '', l.quantity, money(l.unit_price), money(l.line_total)]),
+      'No items.'));
+    box.appendChild(infoRow('Total', money(r.total)));
+    box.appendChild(infoRow('Paid so far', money(r.paid)));
+    box.appendChild(infoRow('Balance due', money(r.balance)));
+
+    box.appendChild(sectionTitle('Payments applied'));
+    box.appendChild(simpleTable(['Date', 'Method', 'Reference', 'Amount applied'],
+      allocs.data.map(a => [
+        a.payments ? a.payments.payment_date : '',
+        a.payments ? a.payments.method : '',
+        (a.payments && a.payments.reference) || '',
+        money(a.amount)
+      ]),
+      'No payments applied yet.'));
+
+    const out = crates.data.reduce((s, x) => s + Number(x.crates_out || 0), 0);
+    const back = crates.data.reduce((s, x) => s + Number(x.crates_in || 0), 0);
+    box.appendChild(sectionTitle('Crates'));
+    box.appendChild(infoRow('Delivered with this invoice', out));
+    box.appendChild(infoRow('Returned with this invoice', back));
+
+    if (r.status !== 'void') {
+      const act = document.createElement('div');
+      act.className = 'actions';
+      act.appendChild(button('Send by WhatsApp', () => sendInvoice(r, '#invDetailMsg')));
+      box.appendChild(act);
+    }
+    const msg = document.createElement('div');
+    msg.className = 'msg';
+    msg.id = 'invDetailMsg';
+    box.appendChild(msg);
   }
 
   async function voidInvoice(r) {
