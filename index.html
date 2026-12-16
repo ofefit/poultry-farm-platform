@@ -742,6 +742,20 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <p class="muted">Matches money-in lines to payments with the same amount, dated within 3 days. A matching reference is preferred.</p>
       <div class="actions"><button class="btn" type="button" id="reconcileBtn">Match for the chosen account</button></div>
       <div class="msg" id="recMsg"></div>
+
+      <h2 style="margin-top:20px">Move money between accounts</h2>
+      <p class="muted">Use this for a bank withdrawal into petty cash, or a mobile money cash-out into the cash box.</p>
+      <form id="transferForm">
+        <div class="grid">
+          <label>Date<input type="date" name="transfer_date" required></label>
+          <label>From<select name="from_account_id" class="accountSelect" required></select></label>
+          <label>To<select name="to_account_id" class="accountSelect" required></select></label>
+          <label>Amount<input type="number" min="0.01" step="0.01" name="amount" required inputmode="decimal"></label>
+          <label class="full">Notes<input type="text" name="notes"></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Record transfer</button></div>
+        <div class="msg" id="transferMsg"></div>
+      </form>
     </div>
 
     <h2 style="margin-top:20px">Balances</h2>
@@ -749,6 +763,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <table>
         <thead><tr><th>Account</th><th>Type</th><th>Balance</th></tr></thead>
         <tbody id="balanceBody"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:20px">Recent transfers</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>From</th><th>To</th><th>Amount</th><th>Notes</th></tr></thead>
+        <tbody id="transferBody"></tbody>
       </table>
     </div>
     <h2 style="margin-top:20px">Statement lines not yet matched</h2>
@@ -2725,9 +2746,12 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     if (!bal.data.length) emptyRow(balBody, 3, 'No accounts yet. Add your cash box, bank and mobile money wallets above.');
     bal.data.forEach(a => {
       const tr = document.createElement('tr');
-      [a.name, ACCOUNT_KIND_LABEL[a.kind], money(a.balance)].forEach(v => tr.appendChild(cell(v)));
+      const balance = Number(a.balance);
+      const shown = balance < 0 ? money(balance) + ' (negative: check the records)' : money(balance);
+      [a.name, ACCOUNT_KIND_LABEL[a.kind], shown].forEach(v => tr.appendChild(cell(v)));
       balBody.appendChild(tr);
     });
+    loadTransfers();
 
     const stmtBody = $('#unmatchedStmtBody');
     stmtBody.innerHTML = '';
@@ -3450,6 +3474,47 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   $('#moneyShow').addEventListener('click', loadMoney);
 
+  // ---------- Transfers between accounts ----------
+  async function loadTransfers() {
+    const body = $('#transferBody');
+    body.innerHTML = '';
+    const { data, error } = await client.from('transfers')
+      .select('transfer_date, from_account_id, to_account_id, amount, notes')
+      .order('transfer_date', { ascending: false }).limit(50);
+    if (error) { flash($('#transferMsg'), friendly(error), false); return; }
+    const nameOf = (id) => { const a = (finAccounts || []).find(x => x.id === id); return a ? a.name : ''; };
+    if (!data.length) {
+      const tr = document.createElement('tr'); tr.appendChild(cell('No transfers yet.')); body.appendChild(tr);
+    }
+    data.forEach(t => {
+      const tr = document.createElement('tr');
+      [t.transfer_date, nameOf(t.from_account_id), nameOf(t.to_account_id), money(round2(Number(t.amount))), t.notes || '']
+        .forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#transferForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#transferMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording transfers needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    if (v.from_account_id === v.to_account_id) { flash(msg, 'Choose two different accounts.', false); return; }
+    const { error } = await client.from('transfers').insert({
+      transfer_date: v.transfer_date,
+      from_account_id: v.from_account_id,
+      to_account_id: v.to_account_id,
+      amount: Number(v.amount),
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    $('input[name="transfer_date"]', form).value = todayISO();
+    flash(msg, 'Transfer recorded.', true);
+    await loadAccounts();
+  });
+
   $('#expForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -3559,6 +3624,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'round') loadRound();
       if (tab === 'medicine-list') loadProgramme();
       if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
+      if (tab === 'accounts') loadMoneyRefs();
       if (tab === 'feed') loadFeed();
     });
   });
