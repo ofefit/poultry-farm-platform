@@ -1601,13 +1601,42 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
 
   // ---------- Invoice details page (Back returns to the list) ----------
+  // Which page the details page came from. Set when an invoice is opened from another tab.
+  let invoiceReturnTab = null;
+
+  // Back: returns to the page the invoice was opened from, or to the invoice list.
   function showInvoiceList() {
     const box = $('#invDetail');
     box.classList.add('hidden');
     box.innerHTML = '';
     $('#invFormWrap').classList.remove('hidden');
     $('#invListWrap').classList.remove('hidden');
-    loadInvoices();
+    const back = invoiceReturnTab;
+    invoiceReturnTab = null;
+    if (back) {
+      $('nav.tabs button[data-tab="' + back + '"]').click();
+      if (back === 'receivables') loadReceivables();
+    } else {
+      loadInvoices();
+    }
+  }
+
+  // Opens an invoice's details from another page (for example Receivables)
+  function openInvoice(r, fromTab) {
+    invoiceReturnTab = fromTab;
+    $('nav.tabs button[data-tab="sales"]').click();
+    showInvoice(r);
+  }
+
+  // An invoice number that opens its details page
+  function invoiceLinkCell(r, fromTab) {
+    const td = document.createElement('td');
+    const link = document.createElement('a');
+    link.href = '#';
+    link.textContent = r.invoice_no;
+    link.addEventListener('click', (e) => { e.preventDefault(); openInvoice(r, fromTab); });
+    td.appendChild(link);
+    return td;
   }
 
   function sectionTitle(text) {
@@ -1678,7 +1707,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
     const top = document.createElement('div');
     top.className = 'actions';
-    top.appendChild(button('← Back to invoices', showInvoiceList));
+    const backLabel = invoiceReturnTab
+      ? '← Back to ' + $('nav.tabs button[data-tab="' + invoiceReturnTab + '"]').textContent.trim()
+      : '← Back to invoices';
+    top.appendChild(button(backLabel, showInvoiceList));
     box.appendChild(top);
 
     const h = document.createElement('h2');
@@ -1816,7 +1848,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const [owed, crates, open] = await Promise.all([
       client.from('v_customer_balance').select('customer_id, name, owed').order('owed', { ascending: false }),
       client.from('v_crate_balance').select('customer_id, crates_owed'),
-      client.from('v_invoice_balance').select('invoice_no, customer_id, due_date, balance')
+      client.from('v_invoice_balance').select('invoice_id, invoice_no, customer_id, invoice_date, due_date, status, total, paid, balance')
         .eq('status', 'open').gt('balance', 0).order('due_date')
     ]);
     const err = owed.error || crates.error || open.error;
@@ -1848,7 +1880,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       buckets[bucket] = round2(buckets[bucket] + Number(r.balance));
       const cust = finCustomers.find(c => c.id === r.customer_id);
       const tr = document.createElement('tr');
-      tr.appendChild(cell(r.invoice_no));
+      tr.appendChild(invoiceLinkCell(r, 'receivables'));
       tr.appendChild(cell(cust ? cust.name : ''));
       tr.appendChild(phoneCell(cust ? cust.phone : null));
       [r.due_date, money(r.balance), Math.max(late, 0), bucket].forEach(v => tr.appendChild(cell(v)));
