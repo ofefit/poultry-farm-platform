@@ -83,6 +83,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
     <button role="tab" data-tab="today" aria-selected="false">Today</button>
     <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
+    <button role="tab" data-tab="report" aria-selected="false" data-manager-only class="hidden">Monthly report</button>
     <button role="tab" data-tab="feed" aria-selected="false" data-manager-only class="hidden">Feed store</button>
     <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
@@ -635,6 +636,20 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
 
   <!-- Accounts and mobile money reconciliation -->
+  <!-- Monthly report: production for managers; sales and costs for finance roles -->
+  <section class="card hidden" data-panel="report" data-manager-only>
+    <h2>Monthly report</h2>
+    <div class="grid">
+      <label>Month<input type="month" id="repMonth"></label>
+    </div>
+    <div class="actions">
+      <button class="btn" type="button" id="repShow">Show</button>
+      <button class="btn secondary" type="button" id="repPrint">Print</button>
+    </div>
+    <div class="msg" id="repMsg"></div>
+    <div id="repOut"></div>
+  </section>
+
   <!-- Users (admin only): add staff logins, change roles, deactivate -->
   <section class="card hidden" data-panel="users" data-admin-only>
     <h2>Add a staff member</h2>
@@ -3508,6 +3523,155 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   $('#moneyShow').addEventListener('click', loadMoney);
 
+  // ---------- Monthly report ----------
+  const KIND_LABEL = { egg: 'Eggs', broiler: 'Broilers', spent_hen: 'Spent hens', other: 'Other' };
+
+  function reportTable(title, headers, rows) {
+    const wrap = document.createElement('div');
+    const h = document.createElement('h2');
+    h.textContent = title;
+    h.style.marginTop = '20px';
+    wrap.appendChild(h);
+    const tw = document.createElement('div');
+    tw.className = 'table-wrap';
+    const t = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    headers.forEach(x => { const th = document.createElement('th'); th.textContent = x; hr.appendChild(th); });
+    thead.appendChild(hr);
+    t.appendChild(thead);
+    const tb = document.createElement('tbody');
+    rows.forEach(r => {
+      const tr = document.createElement('tr');
+      if (r.bold) tr.style.fontWeight = '600';
+      r.cells.forEach(v => tr.appendChild(cell(v)));
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    tw.appendChild(t);
+    wrap.appendChild(tw);
+    return wrap;
+  }
+
+  async function loadReport() {
+    const ym = $('#repMonth').value || todayISO().slice(0, 7);
+    $('#repMonth').value = ym;
+    const out = $('#repOut');
+    const msg = $('#repMsg');
+    out.innerHTML = '';
+    msg.className = 'msg';
+    if (!navigator.onLine) { flash(msg, 'The monthly report needs an internet connection.', false); return; }
+
+    const [y, m] = ym.split('-').map(Number);
+    const from = ym + '-01';
+    const to = fmtDate(new Date(y, m, 0));
+    const isFin = FIN_ROLES.includes(profile.role);
+
+    try {
+      const [eggs, deaths, checks, flocks] = await Promise.all([
+        fetchAll(() => client.from('egg_collections').select('record_date, coop_id, total_eggs')
+          .gte('record_date', from).lte('record_date', to)),
+        fetchAll(() => client.from('mortality').select('record_date, coop_id, deaths')
+          .gte('record_date', from).lte('record_date', to)),
+        fetchAll(() => client.from('daily_checks').select('record_date, coop_id, temp_am_c, temp_pm_c, feed_kg, water_l')
+          .gte('record_date', from).lte('record_date', to)),
+        client.from('flocks').select('bird_type, placed_count').eq('status', 'active')
+      ]);
+      if (flocks.error) throw flocks.error;
+
+      // Production by coop
+      const prodRows = coops.map(c => {
+        const id = String(c.id);
+        const e = eggs.filter(x => String(x.coop_id) === id);
+        const d = deaths.filter(x => String(x.coop_id) === id);
+        const k = checks.filter(x => String(x.coop_id) === id);
+        return {
+          cells: [
+            c.code,
+            sumOf(e, 'total_eggs'),
+            sumOf(d, 'deaths'),
+            avgOf(k.filter(x => x.temp_am_c !== null).map(x => Number(x.temp_am_c))),
+            avgOf(k.filter(x => x.temp_pm_c !== null).map(x => Number(x.temp_pm_c))),
+            round2(sumOf(k, 'feed_kg')),
+            round2(sumOf(k, 'water_l'))
+          ]
+        };
+      });
+      const eggTotal = sumOf(eggs, 'total_eggs');
+      const deathTotal = sumOf(deaths, 'deaths');
+      prodRows.push({ bold: true, cells: ['Farm total', eggTotal, deathTotal, '', '',
+        round2(sumOf(checks, 'feed_kg')), round2(sumOf(checks, 'water_l'))] });
+      out.appendChild(reportTable('Production by coop',
+        ['Coop', 'Eggs', 'Deaths', 'Avg temp AM', 'Avg temp PM', 'Feed kg', 'Water L'], prodRows));
+
+      if (!isFin) return;
+
+      const [lines, payments, feed, expenses] = await Promise.all([
+        fetchAll(() => client.from('invoice_lines').select('quantity, line_total, products(kind), invoices(invoice_date, status)')),
+        fetchAll(() => client.from('payments').select('payment_date, amount').gte('payment_date', from).lte('payment_date', to)),
+        fetchAll(() => client.from('feed_purchases').select('purchased_on, total_cost').gte('purchased_on', from).lte('purchased_on', to)),
+        fetchAll(() => client.from('expenses').select('expense_date, category, cost_centre, amount')
+          .gte('expense_date', from).lte('expense_date', to))
+      ]);
+
+      // Sales (open invoices dated in the month)
+      const inMonth = lines.filter(l => l.invoices && l.products && l.invoices.status === 'open'
+        && l.invoices.invoice_date >= from && l.invoices.invoice_date <= to);
+      const salesByKind = {};
+      inMonth.forEach(l => {
+        const k = l.products.kind;
+        if (!salesByKind[k]) salesByKind[k] = { qty: 0, amount: 0 };
+        salesByKind[k].qty += Number(l.quantity || 0);
+        salesByKind[k].amount += Number(l.line_total || 0);
+      });
+      const salesRows = Object.keys(salesByKind).map(k => ({
+        cells: [KIND_LABEL[k] || k, round2(salesByKind[k].qty), money(round2(salesByKind[k].amount))]
+      }));
+      const salesTotal = inMonth.reduce((s, l) => s + Number(l.line_total || 0), 0);
+      salesRows.push({ bold: true, cells: ['Total invoiced', '', money(round2(salesTotal))] });
+      salesRows.push({ cells: ['Payments received', '', money(round2(sumOf(payments, 'amount')))] });
+      out.appendChild(reportTable('Sales', ['Product', 'Quantity', 'Amount'], salesRows));
+
+      // Costs and unit costs
+      const costs = expenses.map(e => ({ category: e.category, cc: e.cost_centre, amount: Number(e.amount) }));
+      feed.filter(f => f.total_cost !== null)
+        .forEach(f => costs.push({ category: 'Feed (bought)', cc: 'shared', amount: Number(f.total_cost) }));
+      const birdsOf = (type) => flocks.data.filter(f => f.bird_type === type)
+        .reduce((s, f) => s + Number(f.placed_count || 0), 0);
+      const layerBirds = birdsOf('layer');
+      const broilerBirds = birdsOf('broiler');
+      const layerShare = (layerBirds + broilerBirds) > 0 ? layerBirds / (layerBirds + broilerBirds) : 0.5;
+      const sumCc = (cc) => costs.filter(c => c.cc === cc).reduce((s, c) => s + c.amount, 0);
+      const shared = sumCc('shared');
+      const layerCost = sumCc('layer') + shared * layerShare;
+      const broilerCost = sumCc('broiler') + shared * (1 - layerShare);
+
+      const byCategory = {};
+      costs.forEach(c => { byCategory[c.category] = (byCategory[c.category] || 0) + c.amount; });
+      const costRows = Object.keys(byCategory).sort().map(k => ({ cells: [k, money(round2(byCategory[k]))] }));
+      costRows.push({ bold: true, cells: ['Total costs', money(round2(costs.reduce((s, c) => s + c.amount, 0)))] });
+      out.appendChild(reportTable('Costs', ['Category', 'Amount'], costRows));
+
+      const soldBirds = inMonth.filter(l => l.products.kind === 'broiler')
+        .reduce((s, l) => s + Number(l.quantity || 0), 0);
+      const unitRows = [
+        { cells: ['Cost per egg', eventSafe(eggTotal, layerCost / eggTotal)] },
+        { cells: ['Cost per broiler sold', eventSafe(soldBirds, broilerCost / soldBirds)] },
+        { cells: ['Gross margin (invoiced less costs)', money(round2(salesTotal - costs.reduce((s, c) => s + c.amount, 0)))] }
+      ];
+      out.appendChild(reportTable('Unit costs', ['Measure', 'Value'], unitRows));
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  // Shows a per-unit cost in cedis, or a dash when there is nothing to divide by.
+  const eventSafe = (count, value) => count > 0 && isFinite(value) ? money(round2(value)) : '—';
+
+  $('#repShow').addEventListener('click', loadReport);
+  $('#repPrint').addEventListener('click', () => window.print());
+  $('#repMonth').value = todayISO().slice(0, 7);
+
   // ---------- Users (admin only) ----------
   const STAFF_ROLES = ['admin', 'director', 'manager', 'accountant', 'handler', 'auditor'];
 
@@ -3726,6 +3890,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
       if (tab === 'accounts') loadMoneyRefs();
       if (tab === 'users') loadStaff();
+      if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
     });
   });
