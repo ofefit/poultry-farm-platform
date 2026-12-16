@@ -246,6 +246,35 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <tbody id="handlerBody"></tbody>
       </table>
     </div>
+
+    <h2 style="margin-top:24px">Assign a handler to a coop</h2>
+    <p class="muted">Assigning a new handler ends the previous handler's time at that coop the day before the new start date.</p>
+    <form id="assignForm">
+      <div class="grid">
+        <label>Coop<select name="coop_id" id="assignCoop" required></select></label>
+        <label>Handler<select name="handler_id" id="assignHandler" required></select></label>
+        <label>Starts on<input type="date" name="start_date" required></label>
+        <label>Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Assign handler</button></div>
+      <div class="msg" id="assignMsg"></div>
+    </form>
+
+    <h2 style="margin-top:24px">Who has been at each coop</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Coop</th><th>Handler</th><th>From</th><th>To</th><th>Days</th><th>Notes</th></tr></thead>
+        <tbody id="assignBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:24px">Total days per handler and coop</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Handler</th><th>Coop</th><th>Total days</th></tr></thead>
+        <tbody id="assignTotalsBody"></tbody>
+      </table>
+    </div>
   </section>
 
   <!-- Medicine list (managers and admins) -->
@@ -866,8 +895,72 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       hb.appendChild(tr);
     });
 
+    await loadAssignments();
     await loadMedicineList();
   }
+
+  // ---------- Handler assignments: how long each handler was at each coop ----------
+  async function loadAssignments() {
+    const [coops, rows] = await Promise.all([
+      client.from('coops').select('id, code').order('code'),
+      client.from('handler_assignments')
+        .select('id, start_date, end_date, notes, coops(code), handlers(full_name)')
+        .order('start_date', { ascending: false })
+    ]);
+    if (coops.error || rows.error) { flash($('#assignMsg'), friendly(coops.error || rows.error), false); return; }
+
+    fillSelect($('#assignCoop'), coops.data, 'id', x => x.code, 'Select coop');
+    fillSelect($('#assignHandler'), handlers.filter(h => h.active), 'id', x => x.full_name, 'Select handler');
+    if (!$('#assignForm').elements.start_date.value) $('#assignForm').elements.start_date.value = todayISO();
+
+    const today = todayISO();
+    const daysOf = (r) => Math.round(daysBetween(r.end_date || today, r.start_date)) + 1;
+
+    const body = $('#assignBody');
+    body.innerHTML = '';
+    if (!rows.data.length) emptyRow(body, 6, 'No handlers assigned to coops yet.');
+    rows.data.forEach(r => {
+      const tr = document.createElement('tr');
+      [r.coops ? r.coops.code : '', r.handlers ? r.handlers.full_name : '', r.start_date,
+        r.end_date || 'Still there', daysOf(r), r.notes || '']
+        .forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+
+    const totals = {};
+    rows.data.forEach(r => {
+      const coop = r.coops ? r.coops.code : '';
+      const name = r.handlers ? r.handlers.full_name : '';
+      const key = name + '|' + coop;
+      totals[key] = totals[key] || { name, coop, days: 0 };
+      totals[key].days += daysOf(r);
+    });
+    const tb = $('#assignTotalsBody');
+    tb.innerHTML = '';
+    const list = Object.values(totals).sort((a, b) => a.name.localeCompare(b.name) || a.coop.localeCompare(b.coop));
+    if (!list.length) emptyRow(tb, 3, 'Nothing to total yet.');
+    list.forEach(t => {
+      const tr = document.createElement('tr');
+      [t.name, t.coop, t.days].forEach(v => tr.appendChild(cell(v)));
+      tb.appendChild(tr);
+    });
+  }
+
+  $('#assignForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#assignMsg');
+    if (!navigator.onLine) { flash(msg, friendly(new Error('Failed to fetch')), false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.rpc('assign_handler', {
+      p_coop: v.coop_id, p_handler: v.handler_id, p_start: v.start_date, p_notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    form.elements.start_date.value = todayISO();
+    await loadAssignments();
+    flash(msg, 'Handler assigned.', true);
+  });
 
   // Medicine list needs a live connection (managers and admins only).
   async function loadMedicineList() {
