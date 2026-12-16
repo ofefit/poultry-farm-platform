@@ -18,3 +18,15 @@ delete from flocks          where source = 'TEST DATA';
 delete from daily_checks    where flock_id is null;
 delete from mortality       where flock_id is null;
 delete from egg_collections where flock_id is null;
+
+-- Phase 2 test data (customer, invoices, payments, statements, accounts):
+delete from statement_lines where account_id in (select id from accounts where name like 'TEST - %');
+delete from payment_allocations where payment_id in (select id from payments
+  where customer_id in (select id from customers where name like 'TEST - %'));
+delete from payments where customer_id in (select id from customers where name like 'TEST - %');
+delete from crate_movements where customer_id in (select id from customers where name like 'TEST - %');
+delete from invoice_lines where invoice_id in (select id from invoices
+  where customer_id in (select id from customers where name like 'TEST - %'));
+delete from invoices where customer_id in (select id from customers where name like 'TEST - %');
+delete from customers where name like 'TEST - %';
+delete from accounts where name like 'TEST - %';

@@ -77,11 +77,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 <div id="backupBanner" class="hidden"></div>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="daily" aria-selected="true">Daily check</button>
+    <button role="tab" data-tab="round" aria-selected="false">Daily round</button>
     <button role="tab" data-tab="mortality" aria-selected="false">Mortality</button>
     <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
     <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
     <button role="tab" data-tab="today" aria-selected="false">Today</button>
     <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
+    <button role="tab" data-tab="feed" aria-selected="false" data-manager-only class="hidden">Feed store</button>
     <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
     <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
@@ -116,6 +118,24 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <div class="actions"><button class="btn" type="submit">Save daily check</button></div>
       <div class="msg" data-msg></div>
     </form>
+  </section>
+
+  <!-- Daily round: every coop on one page -->
+  <section class="card hidden" data-panel="round">
+    <h2>Daily round</h2>
+    <p class="muted">Enter the round for every coop at once. Empty coops, and coops already recorded for this date, are greyed out. Leave a box blank if it was not measured.</p>
+    <div class="grid">
+      <label>Date<input type="date" id="roundDate"></label>
+    </div>
+    <div class="actions" id="roundTools"><button class="btn secondary" type="button" id="roundCopy">Copy yesterday's handlers and feed type</button></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Coop</th><th>Status</th><th>Handler</th><th>Temp AM (°C)</th><th>Temp PM (°C)</th><th>Feed (kg)</th><th>Feed type</th><th>Water (L)</th><th>Eggs</th><th>Lay %</th><th>Deaths</th><th>Notes</th></tr></thead>
+        <tbody id="roundBody"></tbody>
+      </table>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="roundSave">Save the round</button></div>
+    <div class="msg" id="roundMsg"></div>
   </section>
 
   <!-- Mortality -->
@@ -179,7 +199,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   <!-- Today -->
   <section class="card hidden" data-panel="today">
-    <h2>Recent daily summary</h2>
+    <h2>Alerts</h2>
+    <ul id="alertsList"></ul>
+    <h2 style="margin-top:20px">Recent daily summary</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Date</th><th>Coop</th><th>Temp AM</th><th>Temp PM</th><th>Feed kg</th><th>Water L</th><th>Deaths</th><th>Eggs</th></tr></thead>
@@ -202,6 +224,61 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
 
   <!-- Flocks (managers and admins) -->
+  <!-- Feed store: purchases, physical counts and days of feed left -->
+  <section class="card hidden" data-panel="feed" data-manager-only>
+    <h2>Feed store</h2>
+    <p class="muted">Stock is worked out from feed bought, feed used in the daily checks, and the last physical count. Days left uses the last 7 days of use.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Feed</th><th>Stock now (kg)</th><th>Used per day (kg)</th><th>Days left</th><th>Status</th></tr></thead>
+        <tbody id="feedStockBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Record a feed purchase</h2>
+    <form id="feedBuyForm">
+      <div class="grid">
+        <label>Date bought<input type="date" name="purchased_on" required></label>
+        <label>Feed type<select name="feed_type" class="feedSelect" required></select></label>
+        <label>Bags<input type="number" min="1" step="1" name="bags" required inputmode="numeric"></label>
+        <label>Kg per bag<input type="number" min="1" step="0.01" name="kg_per_bag" value="50" required inputmode="decimal"></label>
+        <label>Supplier<input type="text" name="supplier"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save purchase</button></div>
+      <div class="msg" id="feedBuyMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Record a physical count</h2>
+    <p class="muted">Count the feed on the shelf at the end of the day. Any difference from the records is shown, so losses are visible.</p>
+    <form id="feedCountForm">
+      <div class="grid">
+        <label>Date counted<input type="date" name="counted_on" required></label>
+        <label>Feed type<select name="feed_type" class="feedSelect" required></select></label>
+        <label>Kg counted<input type="number" min="0" step="0.01" name="kg_counted" required inputmode="decimal"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save count</button></div>
+      <div class="msg" id="feedCountMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Recent purchases</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Feed</th><th>Bags</th><th>Kg per bag</th><th>Total kg</th><th>Supplier</th></tr></thead>
+        <tbody id="feedBuyBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Recent counts</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Feed</th><th>Counted (kg)</th><th>Records said (kg)</th><th>Difference (kg)</th></tr></thead>
+        <tbody id="feedCountBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="card hidden" data-panel="flocks" data-manager-only>
     <h2>Add a flock</h2>
     <p class="muted">Adding a flock to a coop closes that coop's previous active flock on the placement date.</p>
@@ -1337,6 +1414,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         .forEach(v => tr.appendChild(cell(v)));
       body.appendChild(tr);
     });
+    loadAlerts();
   }
 
   // ---------- Farm summary: day, week, month or year, across all coops ----------
@@ -1996,6 +2074,30 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       lines.push({ product_id: productId, quantity: qty, unit_price: Number(priceText) });
     }
     if (!lines.length) { flash(msg, 'Add at least one item.', false); return; }
+
+    // Warn before selling eggs or birds that are still inside a medicine's withdrawal period.
+    const saleTypes = new Set();
+    $$('.invLine .productSelect').forEach(sel => {
+      const name = sel.selectedOptions[0] ? sel.selectedOptions[0].text : '';
+      if (/egg/i.test(name) || /hen/i.test(name)) saleTypes.add('layer');
+      if (/broiler/i.test(name)) saleTypes.add('broiler');
+    });
+    if (saleTypes.size) {
+      let hits = [];
+      try {
+        hits = (await withdrawalsNow()).filter(w => saleTypes.has(w.birdType));
+      } catch (e) {
+        flash(msg, friendly(e), false);
+        return;
+      }
+      if (hits.length) {
+        const list = hits.map(h => h.coop + ' · ' + h.medicine + ' · until ' + h.until).join('\n');
+        if (!confirm('Medicine withdrawal is still running:\n\n' + list + '\n\nSell anyway?')) {
+          flash(msg, 'Not saved. The withdrawal period is still running.', false);
+          return;
+        }
+      }
+    }
 
     const { data: inv, error } = await client.from('invoices').insert({
       customer_id: v.customer_id, invoice_date: v.invoice_date, due_date: v.due_date, notes: v.notes
@@ -2697,6 +2799,411 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     });
   });
 
+  // ---------- Daily round: every coop on one screen ----------
+  const FEED_TYPES = ['Starter', 'Grower', 'Finisher', 'Layer mash', 'Pre-layer'];
+  const TEMP_LOW = 18;   // °C. Alert below this.
+  const TEMP_HIGH = 32;  // °C. Alert above this.
+
+  const shiftDate = (iso, days) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + days); return fmtDate(d); };
+  const sumOf = (rows, key) => rows.reduce((s, r) => s + Number(r[key] || 0), 0);
+  const round1 = (x) => Math.round(x * 10) / 10;
+  const numOrNull = (v) => (v === null || v === undefined) ? null : Number(v);
+
+  function roundNumber(name) {
+    const el = document.createElement('input');
+    el.type = 'number'; el.name = name; el.min = '0'; el.step = '0.1'; el.inputMode = 'decimal';
+    return el;
+  }
+
+  function roundFeedSelect() {
+    const sel = document.createElement('select');
+    sel.name = 'feed_type';
+    sel.add(new Option('—', ''));
+    FEED_TYPES.forEach(f => sel.add(new Option(f, f)));
+    return sel;
+  }
+
+  function roundHandlerSelect() {
+    const sel = document.createElement('select');
+    sel.name = 'handler_id';
+    sel.add(new Option('Not recorded', ''));
+    handlers.filter(x => x.active).forEach(h => sel.add(new Option(h.full_name, h.id)));
+    return sel;
+  }
+
+  function updateLay(tr) {
+    const eggs = tr.querySelector('input[name="total_eggs"]').value;
+    const birds = Number(tr.dataset.birds);
+    tr.querySelector('.layPct').textContent = (eggs !== '' && birds > 0) ? round1(Number(eggs) / birds * 100) + '%' : '—';
+  }
+
+  async function loadRound() {
+    const dateEl = $('#roundDate');
+    if (!dateEl.value) dateEl.value = todayISO();
+    const date = dateEl.value;
+    const body = $('#roundBody');
+    const msg = $('#roundMsg');
+    msg.className = 'msg';
+    body.innerHTML = '';
+
+    const recorded = new Set();
+    const birds = {};
+    if (navigator.onLine) {
+      try {
+        const [checks, flocks] = await Promise.all([
+          client.from('daily_checks').select('coop_id').eq('record_date', date),
+          client.from('flocks').select('id, coop_id, placed_count').eq('status', 'active')
+        ]);
+        if (checks.error) throw checks.error;
+        if (flocks.error) throw flocks.error;
+        checks.data.forEach(r => recorded.add(String(r.coop_id)));
+        const ids = flocks.data.map(f => f.id);
+        const dead = ids.length
+          ? await fetchAll(() => client.from('mortality').select('flock_id, deaths').in('flock_id', ids))
+          : [];
+        flocks.data.forEach(f => {
+          const lost = dead.filter(x => x.flock_id === f.id).reduce((s, x) => s + Number(x.deaths || 0), 0);
+          birds[String(f.coop_id)] = Number(f.placed_count) - lost;
+        });
+      } catch (e) {
+        flash(msg, friendly(e), false);
+      }
+    } else {
+      flash(msg, 'Offline. Entries are saved on this phone. Recorded coops and lay % show when you are back online.', true);
+    }
+
+    coops.forEach(c => {
+      const key = String(c.id);
+      const flockId = flockByCoop[c.id];
+      const tr = document.createElement('tr');
+      tr.dataset.coop = key;
+      tr.dataset.flock = flockId || '';
+      tr.dataset.birds = birds[key] !== undefined ? birds[key] : '';
+
+      const status = !flockId ? 'Empty (no active flock)' : recorded.has(key) ? 'Already recorded' : 'Ready';
+      const handler = roundHandlerSelect();
+      const eggs = roundNumber('total_eggs');
+      eggs.addEventListener('input', () => updateLay(tr));
+      const notes = document.createElement('input');
+      notes.type = 'text'; notes.name = 'notes';
+
+      tr.appendChild(cell(c.code));
+      tr.appendChild(cell(status));
+      [handler, roundNumber('temp_am_c'), roundNumber('temp_pm_c'), roundNumber('feed_kg'), roundFeedSelect(),
+        roundNumber('water_l'), eggs].forEach(el => {
+        const td = document.createElement('td'); td.appendChild(el); tr.appendChild(td);
+      });
+      const lay = document.createElement('td');
+      lay.className = 'layPct'; lay.textContent = '—';
+      tr.appendChild(lay);
+      [roundNumber('deaths'), notes].forEach(el => {
+        const td = document.createElement('td'); td.appendChild(el); tr.appendChild(td);
+      });
+
+      const locked = !flockId || recorded.has(key);
+      tr.querySelectorAll('input, select').forEach(el => { el.disabled = locked; });
+      if (locked) tr.style.opacity = '0.55';
+      body.appendChild(tr);
+      updateLay(tr);
+    });
+  }
+
+  async function copyYesterdayRound() {
+    const msg = $('#roundMsg');
+    const date = $('#roundDate').value || todayISO();
+    const prev = shiftDate(date, -1);
+    const { data, error } = await client.from('daily_checks').select('coop_id, handler_id, feed_type').eq('record_date', prev);
+    if (error) { flash(msg, friendly(error), false); return; }
+    let copied = 0;
+    $$('#roundBody tr').forEach(tr => {
+      const row = data.find(r => String(r.coop_id) === tr.dataset.coop);
+      if (!row || tr.querySelector('input[name="notes"]').disabled) return;
+      tr.querySelector('select[name="handler_id"]').value = row.handler_id || '';
+      tr.querySelector('select[name="feed_type"]').value = row.feed_type || '';
+      copied++;
+    });
+    flash(msg, 'Copied the handler and feed type for ' + copied + ' coop(s) from ' + prev + '. Enter the numbers.', true);
+  }
+
+  async function saveRound() {
+    const msg = $('#roundMsg');
+    const date = $('#roundDate').value;
+    if (!date) { flash(msg, 'Choose the date first.', false); return; }
+    const now = new Date().toISOString();
+    const records = [];
+    $$('#roundBody tr').forEach(tr => {
+      if (tr.querySelector('input[name="notes"]').disabled) return;
+      const field = (name) => {
+        const el = tr.querySelector('[name="' + name + '"]');
+        return el && el.value !== '' ? el.value : null;
+      };
+      const coopId = Number(tr.dataset.coop);
+      const common = { record_date: date, coop_id: coopId, flock_id: tr.dataset.flock, entered_at: now };
+      const handler = field('handler_id');
+      const notes = field('notes');
+      const dailyValues = [field('temp_am_c'), field('temp_pm_c'), field('feed_kg'), field('feed_type'), field('water_l'), handler, notes];
+      if (dailyValues.some(v => v !== null)) {
+        records.push(['daily_checks', {
+          ...common,
+          temp_am_c: numOrNull(field('temp_am_c')),
+          temp_pm_c: numOrNull(field('temp_pm_c')),
+          feed_kg: numOrNull(field('feed_kg')),
+          feed_type: field('feed_type'),
+          water_l: numOrNull(field('water_l')),
+          handler_id: handler,
+          notes
+        }]);
+      }
+      const deaths = field('deaths');
+      if (deaths !== null) records.push(['mortality', { ...common, deaths: Number(deaths) }]);
+      const eggs = field('total_eggs');
+      if (eggs !== null) {
+        const n = Number(eggs);
+        records.push(['egg_collections', {
+          ...common, total_eggs: n, full_crates: Math.floor(n / 30), loose_eggs: n % 30, collected_by: handler
+        }]);
+      }
+    });
+
+    if (!records.length) { flash(msg, 'Nothing to save. Enter at least one value.', false); return; }
+
+    let saved = 0, queued = 0;
+    const errors = [];
+    for (const [table, payload] of records) {
+      const res = await saveRecord(table, payload);
+      const code = (coops.find(c => String(c.id) === String(payload.coop_id)) || {}).code || '';
+      if (!res.ok) errors.push(code + ' ' + (FORM_LABEL[table] || table) + ': ' + friendly(res.error));
+      else if (res.queued) queued++;
+      else saved++;
+    }
+    if (queued) updateSyncBar();
+    await loadRound();
+    const parts = [];
+    if (saved) parts.push(saved + ' record(s) saved.');
+    if (queued) parts.push(queued + ' saved on this phone. They will upload when you are back online.');
+    if (errors.length) parts.push('Not saved: ' + errors.join('; '));
+    flash($('#roundMsg'), parts.join(' '), errors.length === 0);
+    await loadSummary();
+  }
+
+  // ---------- Feed store ----------
+  const normFeed = (s) => (s || '').trim().toLowerCase();
+
+  async function loadFeed() {
+    $$('.feedSelect').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option('Select feed', ''));
+      FEED_TYPES.forEach(f => sel.add(new Option(f, f)));
+      sel.value = keep;
+    });
+    $$('input[name="purchased_on"], input[name="counted_on"]').forEach(i => { if (!i.value) i.value = todayISO(); });
+
+    const stockBody = $('#feedStockBody');
+    const buyBody = $('#feedBuyBody');
+    const countBody = $('#feedCountBody');
+    [stockBody, buyBody, countBody].forEach(b => { b.innerHTML = ''; });
+    if (!navigator.onLine) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell('Offline. The feed store needs an internet connection.'));
+      stockBody.appendChild(tr);
+      return;
+    }
+
+    const [buys, counts] = await Promise.all([
+      client.from('feed_purchases').select('*').order('purchased_on', { ascending: false }),
+      client.from('feed_counts').select('*').order('counted_on', { ascending: false })
+    ]);
+    if (buys.error || counts.error) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(friendly(buys.error || counts.error)));
+      stockBody.appendChild(tr);
+      return;
+    }
+
+    const today = todayISO();
+    const first = [...buys.data.map(b => b.purchased_on), ...counts.data.map(c => c.counted_on)].sort()[0] || today;
+    const uses = await fetchAll(() => client.from('daily_checks')
+      .select('record_date, feed_type, feed_kg').gte('record_date', first).order('record_date'));
+
+    const usedBetween = (type, from, to) => uses
+      .filter(u => normFeed(u.feed_type) === normFeed(type) && u.record_date > from && u.record_date <= to)
+      .reduce((s, u) => s + Number(u.feed_kg || 0), 0);
+    const boughtBetween = (type, from, to) => buys.data
+      .filter(b => b.feed_type === type && b.purchased_on > from && b.purchased_on <= to)
+      .reduce((s, b) => s + Number(b.bags) * Number(b.kg_per_bag), 0);
+    const stockBetween = (type, baseDate, baseKg, asOf) =>
+      baseKg + boughtBetween(type, baseDate, asOf) - usedBetween(type, baseDate, asOf);
+
+    FEED_TYPES.forEach(type => {
+      const last = counts.data.find(c => c.feed_type === type && c.counted_on <= today);
+      const baseDate = last ? last.counted_on : '0000-00-00';
+      const baseKg = last ? Number(last.kg_counted) : 0;
+      const stock = stockBetween(type, baseDate, baseKg, today);
+      const perDay = usedBetween(type, shiftDate(today, -7), today) / 7;
+      const daysLeft = perDay > 0 ? stock / perDay : null;
+
+      let status;
+      if (stock < 0) status = 'Records say more was used than bought. Count the shelf.';
+      else if (daysLeft === null) status = 'No feed use recorded in the last 7 days.';
+      else if (daysLeft <= 7) status = 'Reorder now.';
+      else if (daysLeft <= 14) status = 'Order soon.';
+      else status = 'OK.';
+      if (!last && stock >= 0 && (boughtBetween(type, '0000-00-00', today) > 0)) status += ' (estimate until the first count)';
+
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(type));
+      tr.appendChild(cell(round2(stock)));
+      tr.appendChild(cell(round2(perDay)));
+      tr.appendChild(cell(daysLeft === null ? '—' : round1(daysLeft)));
+      tr.appendChild(cell(status));
+      stockBody.appendChild(tr);
+    });
+
+    buys.data.slice(0, 30).forEach(b => {
+      const tr = document.createElement('tr');
+      [b.purchased_on, b.feed_type, b.bags, b.kg_per_bag, round2(Number(b.bags) * Number(b.kg_per_bag)), b.supplier || '']
+        .forEach(v => tr.appendChild(cell(v)));
+      buyBody.appendChild(tr);
+    });
+
+    counts.data.slice(0, 30).forEach(c => {
+      const prev = counts.data.find(p => p.feed_type === c.feed_type && p.counted_on < c.counted_on);
+      const said = prev ? stockBetween(c.feed_type, prev.counted_on, Number(prev.kg_counted), c.counted_on) : null;
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(c.counted_on));
+      tr.appendChild(cell(c.feed_type));
+      tr.appendChild(cell(round2(Number(c.kg_counted))));
+      tr.appendChild(cell(said === null ? '—' : round2(said)));
+      tr.appendChild(cell(said === null ? '—' : round2(Number(c.kg_counted) - said)));
+      countBody.appendChild(tr);
+    });
+  }
+
+  $('#feedBuyForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#feedBuyMsg');
+    const payload = cleanPayload(form);
+    if (!payload.feed_type) { flash(msg, 'Choose the feed type.', false); return; }
+    payload.bags = Number(payload.bags);
+    payload.kg_per_bag = payload.kg_per_bag ? Number(payload.kg_per_bag) : 50;
+    payload.entered_at = new Date().toISOString();
+    const res = await saveRecord('feed_purchases', payload);
+    if (!res.ok) { flash(msg, friendly(res.error), false); return; }
+    if (res.queued) updateSyncBar();
+    flash(msg, res.queued ? 'Saved on this phone. It will upload when you are back online.' : 'Purchase saved.', true);
+    form.reset();
+    $('input[name="purchased_on"]', form).value = todayISO();
+    await loadFeed();
+  });
+
+  $('#feedCountForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#feedCountMsg');
+    const payload = cleanPayload(form);
+    if (!payload.feed_type) { flash(msg, 'Choose the feed type.', false); return; }
+    payload.kg_counted = Number(payload.kg_counted);
+    payload.entered_at = new Date().toISOString();
+    const res = await saveRecord('feed_counts', payload);
+    if (!res.ok) { flash(msg, friendly(res.error), false); return; }
+    if (res.queued) updateSyncBar();
+    flash(msg, res.queued ? 'Saved on this phone. It will upload when you are back online.' : 'Count saved.', true);
+    form.reset();
+    $('input[name="counted_on"]', form).value = todayISO();
+    await loadFeed();
+  });
+
+  // ---------- Medicine withdrawal and alerts ----------
+  // Doses whose withdrawal period has not yet ended today, with the coop's bird type.
+  async function withdrawalsNow() {
+    const today = todayISO();
+    const [doses, flocks] = await Promise.all([
+      client.from('medicine_doses').select('coop_id, withdrawal_until, medicines(name)').gte('withdrawal_until', today),
+      client.from('flocks').select('coop_id, bird_type').eq('status', 'active')
+    ]);
+    if (doses.error) throw doses.error;
+    if (flocks.error) throw flocks.error;
+    return doses.data.map(d => {
+      const coop = coops.find(c => String(c.id) === String(d.coop_id));
+      const fl = flocks.data.find(f => String(f.coop_id) === String(d.coop_id));
+      return {
+        coop: coop ? coop.code : '?',
+        birdType: fl ? fl.bird_type : null,
+        medicine: d.medicines ? d.medicines.name : 'Medicine',
+        until: d.withdrawal_until
+      };
+    });
+  }
+
+  async function loadAlerts() {
+    const box = $('#alertsList');
+    box.innerHTML = '';
+    if (!navigator.onLine) return;
+    const add = (text) => { const li = document.createElement('li'); li.textContent = text; box.appendChild(li); };
+    try {
+      const today = todayISO();
+      const past = shiftDate(today, -7);
+      const [checks, deaths, eggs, withdrawals] = await Promise.all([
+        fetchAll(() => client.from('daily_checks').select('record_date, coop_id, temp_am_c, temp_pm_c, water_l').gte('record_date', past)),
+        fetchAll(() => client.from('mortality').select('record_date, coop_id, deaths').gte('record_date', past)),
+        fetchAll(() => client.from('egg_collections').select('record_date, coop_id, total_eggs').gte('record_date', past)),
+        withdrawalsNow()
+      ]);
+      const codeOf = (id) => { const c = coops.find(x => String(x.id) === String(id)); return c ? c.code : '?'; };
+      const todayRows = (rows) => rows.filter(r => r.record_date === today);
+      const pastRows = (rows, id) => rows.filter(r => String(r.coop_id) === String(id) && r.record_date > past && r.record_date < today);
+
+      const doneToday = new Set(todayRows(checks).map(c => String(c.coop_id)));
+      const missing = coops.filter(c => flockByCoop[c.id] && !doneToday.has(String(c.id))).map(c => c.code);
+      if (missing.length) add('No daily check yet today: ' + missing.join(', ') + '.');
+
+      todayRows(checks).forEach(c => {
+        [['morning', c.temp_am_c], ['afternoon', c.temp_pm_c]].forEach(([when, t]) => {
+          if (t !== null && (Number(t) < TEMP_LOW || Number(t) > TEMP_HIGH)) {
+            add(codeOf(c.coop_id) + ' temperature ' + t + ' °C in the ' + when + ' (normal ' + TEMP_LOW + ' to ' + TEMP_HIGH + ' °C).');
+          }
+        });
+      });
+
+      coops.forEach(co => {
+        const id = String(co.id);
+        const todayDead = sumOf(todayRows(deaths).filter(d => String(d.coop_id) === id), 'deaths');
+        const usualDead = sumOf(pastRows(deaths, id), 'deaths') / 6;
+        if (todayDead >= 5 || (todayDead >= 2 && todayDead >= 2 * usualDead)) {
+          add(co.code + ' deaths today: ' + todayDead + ' (usual about ' + round1(usualDead) + ' a day).');
+        }
+
+        const eggToday = todayRows(eggs).find(e => String(e.coop_id) === id);
+        const eggUsual = sumOf(pastRows(eggs, id), 'total_eggs') / 6;
+        if (eggToday && eggUsual > 0 && Number(eggToday.total_eggs) < 0.8 * eggUsual) {
+          add(co.code + ' eggs today: ' + eggToday.total_eggs + ' (usual about ' + Math.round(eggUsual) + ').');
+        }
+
+        const waterToday = todayRows(checks).find(c => String(c.coop_id) === id && c.water_l !== null);
+        const waterUsual = sumOf(pastRows(checks, id).filter(c => c.water_l !== null), 'water_l') / 6;
+        if (waterToday && waterUsual > 0 && Number(waterToday.water_l) < 0.8 * waterUsual) {
+          add(co.code + ' water today: ' + waterToday.water_l + ' L (usual about ' + round1(waterUsual) + ' L).');
+        }
+      });
+
+      withdrawals.forEach(w => {
+        const what = w.birdType === 'layer' ? 'Eggs' : 'Birds';
+        add(w.coop + ' · ' + w.medicine + ': ' + what + ' cannot be sold until ' + w.until + '.');
+      });
+
+      if (!box.children.length) add('Nothing needs attention today.');
+    } catch (e) {
+      add(friendly(e));
+    }
+  }
+
+  $('#roundDate').value = todayISO();
+  $('#roundDate').addEventListener('change', loadRound);
+  $('#roundCopy').addEventListener('click', copyYesterdayRound);
+  $('#roundSave').addEventListener('click', saveRound);
+
   // ---------- Tabs ----------
   $$('nav.tabs button').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2705,6 +3212,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       $$('[data-panel]').forEach(p => show(p, p.dataset.panel === tab));
       if (tab === 'today') loadSummary();
       if (tab === 'summary') loadFarmSummary();
+      if (tab === 'round') loadRound();
+      if (tab === 'feed') loadFeed();
     });
   });
 

@@ -7,7 +7,7 @@
 
 create table if not exists handler_assignments (
   id          uuid primary key default gen_random_uuid(),
-  coop_id     uuid not null references coops(id),
+  coop_id     integer not null references coops(id),
   handler_id  uuid not null references handlers(id),
   start_date  date not null,
   end_date    date,                       -- inclusive; null = still there
@@ -40,7 +40,7 @@ create trigger handler_assignments_overlap
 
 -- Assign a handler from a start date. The previous handler's period ends the
 -- day before, so the time at each coop is never counted twice.
-create or replace function assign_handler(p_coop uuid, p_handler uuid, p_start date, p_notes text default null)
+create or replace function assign_handler(p_coop integer, p_handler uuid, p_start date, p_notes text default null)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare new_id uuid;
 begin
@@ -54,6 +54,12 @@ begin
   update handler_assignments
      set end_date = p_start - 1
    where coop_id = p_coop and end_date is null and start_date < p_start;
+
+  -- A handler can be at one coop at a time: close their open period at any other coop
+  update handler_assignments
+     set end_date = p_start - 1
+   where handler_id = p_handler and end_date is null
+     and start_date < p_start and coop_id <> p_coop;
 
   insert into handler_assignments (coop_id, handler_id, start_date, notes)
   values (p_coop, p_handler, p_start, p_notes)
