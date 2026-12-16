@@ -218,17 +218,36 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <div class="actions"><button class="btn" type="submit">Save flock</button></div>
       <div class="msg" data-msg></div>
     </form>
+    <h2 style="margin-top:20px">Close a flock (birds sold or removed)</h2>
+    <p class="muted">Once a flock is closed, its coop shows as empty until the next flock is placed.</p>
+    <form id="closeFlockForm">
+      <div class="grid">
+        <label>Flock<select name="flock_id" id="closeFlockSelect" required></select></label>
+        <label>Date the coop became empty<input type="date" name="closed_on" required></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Close flock</button></div>
+      <div class="msg" id="closeFlockMsg"></div>
+    </form>
+
     <h2 style="margin-top:20px">Flocks</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Code</th><th>Coop</th><th>Type</th><th>Breed</th><th>Placed</th><th>Birds</th><th>Status</th></tr></thead>
+        <thead><tr><th>Code</th><th>Coop</th><th>Type</th><th>Breed</th><th>Placed</th><th>Birds</th><th>Status</th><th>Closed</th></tr></thead>
         <tbody id="flockBody"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:20px">Coop status</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Coop</th><th>Now</th><th>Handler</th></tr></thead>
+        <tbody id="coopStatusBody"></tbody>
       </table>
     </div>
   </section>
 
   <!-- Handlers (managers and admins) -->
   <section class="card hidden" data-panel="handlers" data-manager-only>
+    <div id="handlerListWrap">
     <h2>Add a coop handler</h2>
     <form data-form="handler">
       <div class="grid">
@@ -263,7 +282,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <h2 style="margin-top:24px">Who has been at each coop</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Coop</th><th>Handler</th><th>From</th><th>To</th><th>Days</th><th>Notes</th></tr></thead>
+        <thead><tr><th>Coop</th><th>Handler</th><th>From</th><th>To</th><th>Days</th><th>With birds</th><th>Empty days</th><th>Notes</th></tr></thead>
         <tbody id="assignBody"></tbody>
       </table>
     </div>
@@ -271,10 +290,12 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <h2 style="margin-top:24px">Total days per handler and coop</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Handler</th><th>Coop</th><th>Total days</th></tr></thead>
+        <thead><tr><th>Handler</th><th>Coop</th><th>Total days</th><th>With birds</th><th>Empty days</th></tr></thead>
         <tbody id="assignTotalsBody"></tbody>
       </table>
     </div>
+    </div>
+    <div id="handlerProfile" class="hidden"></div>
   </section>
 
   <!-- Medicine list (managers and admins) -->
@@ -863,7 +884,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     handlers = await cached('farm_handlers', () =>
       client.from('handlers').select('id, full_name, phone, active').order('full_name'));
     const flockList = await cached('farm_flock_list', () =>
-      client.from('flocks').select('id, code, bird_type, breed, placed_on, placed_count, status, coops(code)').order('placed_on', { ascending: false }));
+      client.from('flocks').select('id, code, bird_type, breed, placed_on, placed_count, status, closed_on, coops(code)').order('placed_on', { ascending: false }));
 
     $$('.handlerSelect').forEach(sel => {
       const keep = sel.value;
@@ -877,7 +898,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     fb.innerHTML = '';
     flockList.forEach(f => {
       const tr = document.createElement('tr');
-      [f.code, f.coops ? f.coops.code : '', f.bird_type, f.breed, f.placed_on, f.placed_count, f.status]
+      [f.code, f.coops ? f.coops.code : '', f.bird_type, f.breed, f.placed_on, f.placed_count, f.status, f.closed_on || '']
         .forEach(v => tr.appendChild(cell(v)));
       fb.appendChild(tr);
     });
@@ -886,7 +907,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     hb.innerHTML = '';
     handlers.forEach(h => {
       const tr = document.createElement('tr');
-      tr.appendChild(cell(h.full_name));
+      const nameTd = document.createElement('td');
+      const nameLink = document.createElement('a');
+      nameLink.href = '#';
+      nameLink.textContent = h.full_name;
+      nameLink.addEventListener('click', (e) => { e.preventDefault(); openHandlerProfile(h); });
+      nameTd.appendChild(nameLink);
+      tr.appendChild(nameTd);
       tr.appendChild(cell(h.phone));
       tr.appendChild(cell(h.active ? 'Active' : 'Inactive'));
       const td = document.createElement('td');
@@ -899,51 +926,212 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadMedicineList();
   }
 
-  // ---------- Handler assignments: how long each handler was at each coop ----------
+  // ---------- Handler assignments: time at each coop, and time with birds in the coop ----------
+  let flockPeriods = [];   // all flocks: coop_id, code, placed_on, closed_on, status
+  let assignRows = [];     // all assignments, with coop and handler names
+
+  const addDays = (iso, n) => {
+    const d = new Date(iso + 'T00:00:00');
+    d.setDate(d.getDate() + n);
+    return fmtDate(d);
+  };
+  const spanDays = (from, to) => Math.round(daysBetween(to, from)) + 1;
+
+  // Days between start and end (inclusive) when the coop had birds in it.
+  // A flock counts from its placement date until it is closed; closed_on is the first empty day.
+  function daysWithBirds(coopId, start, end) {
+    const today = todayISO();
+    let total = 0;
+    flockPeriods.filter(f => f.coop_id === coopId).forEach(f => {
+      const lastDay = f.closed_on ? addDays(f.closed_on, -1) : today;
+      const s = start > f.placed_on ? start : f.placed_on;
+      const e = end < lastDay ? end : lastDay;
+      if (e >= s) total += spanDays(s, e);
+    });
+    return total;
+  }
+
+  // One stint at a coop: how long, how many days with birds, and how many empty
+  function stintOf(r) {
+    const end = r.end_date || todayISO();
+    const days = spanDays(r.start_date, end);
+    const birds = daysWithBirds(r.coop_id, r.start_date, end);
+    return { days, birds, empty: days - birds };
+  }
+
   async function loadAssignments() {
-    const [coops, rows] = await Promise.all([
+    const [coops, rows, flocks] = await Promise.all([
       client.from('coops').select('id, code').order('code'),
       client.from('handler_assignments')
-        .select('id, start_date, end_date, notes, coops(code), handlers(full_name)')
-        .order('start_date', { ascending: false })
+        .select('id, coop_id, handler_id, start_date, end_date, notes, coops(code), handlers(full_name)')
+        .order('start_date', { ascending: false }),
+      client.from('flocks').select('id, code, coop_id, bird_type, placed_on, closed_on, status')
     ]);
-    if (coops.error || rows.error) { flash($('#assignMsg'), friendly(coops.error || rows.error), false); return; }
+    const err = coops.error || rows.error || flocks.error;
+    if (err) { flash($('#assignMsg'), friendly(err), false); return; }
+
+    assignRows = rows.data;
+    flockPeriods = flocks.data;
+    const codeOf = Object.fromEntries(coops.data.map(c => [c.id, c.code]));
 
     fillSelect($('#assignCoop'), coops.data, 'id', x => x.code, 'Select coop');
     fillSelect($('#assignHandler'), handlers.filter(h => h.active), 'id', x => x.full_name, 'Select handler');
     if (!$('#assignForm').elements.start_date.value) $('#assignForm').elements.start_date.value = todayISO();
 
-    const today = todayISO();
-    const daysOf = (r) => Math.round(daysBetween(r.end_date || today, r.start_date)) + 1;
+    const activeFlocks = flocks.data.filter(f => f.status === 'active');
+    fillSelect($('#closeFlockSelect'), activeFlocks, 'id', f => f.code + ' (' + codeOf[f.coop_id] + ')', 'Select flock');
+    if (!$('#closeFlockForm').elements.closed_on.value) $('#closeFlockForm').elements.closed_on.value = todayISO();
 
+    // Coop status: birds or empty, and who is handling it now
+    const activeByCoop = {};
+    activeFlocks.forEach(f => { activeByCoop[f.coop_id] = f; });
+    const openByCoop = {};
+    assignRows.filter(r => !r.end_date).forEach(r => { openByCoop[r.coop_id] = r; });
+    const sb = $('#coopStatusBody');
+    sb.innerHTML = '';
+    coops.data.forEach(c => {
+      const f = activeByCoop[c.id];
+      const closed = flocks.data.filter(x => x.coop_id === c.id && x.closed_on).map(x => x.closed_on).sort();
+      const now = f
+        ? (f.bird_type === 'layer' ? 'Layers' : 'Broilers') + ' · ' + f.code + ' (since ' + f.placed_on + ')'
+        : 'Empty' + (closed.length ? ' since ' + closed[closed.length - 1] : '');
+      const open = openByCoop[c.id];
+      const tr = document.createElement('tr');
+      [c.code, now, open && open.handlers ? open.handlers.full_name : 'No handler assigned']
+        .forEach(v => tr.appendChild(cell(v)));
+      sb.appendChild(tr);
+    });
+
+    // Every stint, newest first
     const body = $('#assignBody');
     body.innerHTML = '';
-    if (!rows.data.length) emptyRow(body, 6, 'No handlers assigned to coops yet.');
-    rows.data.forEach(r => {
+    if (!assignRows.length) emptyRow(body, 8, 'No handlers assigned to coops yet.');
+    assignRows.forEach(r => {
+      const s = stintOf(r);
       const tr = document.createElement('tr');
       [r.coops ? r.coops.code : '', r.handlers ? r.handlers.full_name : '', r.start_date,
-        r.end_date || 'Still there', daysOf(r), r.notes || '']
+        r.end_date || 'Still there', s.days, s.birds, s.empty, r.notes || '']
         .forEach(v => tr.appendChild(cell(v)));
       body.appendChild(tr);
     });
 
+    // Totals per handler and coop
     const totals = {};
-    rows.data.forEach(r => {
+    assignRows.forEach(r => {
       const coop = r.coops ? r.coops.code : '';
       const name = r.handlers ? r.handlers.full_name : '';
       const key = name + '|' + coop;
-      totals[key] = totals[key] || { name, coop, days: 0 };
-      totals[key].days += daysOf(r);
+      const s = stintOf(r);
+      totals[key] = totals[key] || { name, coop, days: 0, birds: 0, empty: 0 };
+      totals[key].days += s.days;
+      totals[key].birds += s.birds;
+      totals[key].empty += s.empty;
     });
     const tb = $('#assignTotalsBody');
     tb.innerHTML = '';
     const list = Object.values(totals).sort((a, b) => a.name.localeCompare(b.name) || a.coop.localeCompare(b.coop));
-    if (!list.length) emptyRow(tb, 3, 'Nothing to total yet.');
+    if (!list.length) emptyRow(tb, 5, 'Nothing to total yet.');
     list.forEach(t => {
       const tr = document.createElement('tr');
-      [t.name, t.coop, t.days].forEach(v => tr.appendChild(cell(v)));
+      [t.name, t.coop, t.days, t.birds, t.empty].forEach(v => tr.appendChild(cell(v)));
       tb.appendChild(tr);
     });
+  }
+
+  $('#closeFlockForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#closeFlockMsg');
+    if (!navigator.onLine) { flash(msg, friendly(new Error('Failed to fetch')), false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('flocks')
+      .update({ status: 'closed', closed_on: v.closed_on }).eq('id', v.flock_id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    form.elements.closed_on.value = todayISO();
+    await loadReference();
+    await loadManagement();
+    flash(msg, 'Flock closed. The coop shows as empty from ' + v.closed_on + '.', true);
+  });
+
+  // ---------- Handler profile: coops tended and time at each ----------
+  function showHandlerList() {
+    const box = $('#handlerProfile');
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    $('#handlerListWrap').classList.remove('hidden');
+  }
+
+  async function openHandlerProfile(h) {
+    $('#handlerListWrap').classList.add('hidden');
+    const box = $('#handlerProfile');
+    box.innerHTML = '';
+    box.classList.remove('hidden');
+    const loading = document.createElement('p');
+    loading.className = 'muted';
+    loading.textContent = 'Loading handler...';
+    box.appendChild(loading);
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    const checks = await client.from('daily_checks')
+      .select('record_date', { count: 'exact' })
+      .eq('handler_id', h.id).order('record_date', { ascending: false }).limit(1);
+    box.innerHTML = '';
+    if (checks.error) {
+      const p = document.createElement('div');
+      p.className = 'msg err show';
+      p.textContent = friendly(checks.error);
+      box.appendChild(p);
+      return;
+    }
+
+    const top = document.createElement('div');
+    top.className = 'actions';
+    top.appendChild(button('← Back to handlers', showHandlerList));
+    box.appendChild(top);
+
+    const hd = document.createElement('h2');
+    hd.textContent = h.full_name;
+    box.appendChild(hd);
+
+    const stints = assignRows.filter(r => r.handler_id === h.id);
+    const current = stints.find(r => !r.end_date);
+    const sums = stints.reduce((t, r) => {
+      const s = stintOf(r);
+      t.days += s.days; t.birds += s.birds; t.empty += s.empty;
+      return t;
+    }, { days: 0, birds: 0, empty: 0 });
+
+    box.appendChild(infoRow('Phone', h.phone || 'Not recorded'));
+    box.appendChild(infoRow('Status', h.active ? 'Active' : 'Inactive'));
+    box.appendChild(infoRow('Currently at', current && current.coops ? current.coops.code : 'Not assigned to a coop'));
+    box.appendChild(infoRow('Days tended, all coops', sums.days));
+    box.appendChild(infoRow('Days with birds in the coop', sums.birds));
+    box.appendChild(infoRow('Days the coop was empty', sums.empty));
+    box.appendChild(infoRow('Daily checks recorded', checks.count || 0));
+    if (checks.data && checks.data.length) box.appendChild(infoRow('Last daily check', checks.data[0].record_date));
+
+    box.appendChild(sectionTitle('Coop history'));
+    box.appendChild(simpleTable(['Coop', 'From', 'To', 'Days', 'With birds', 'Empty days', 'Notes'],
+      stints.map(r => {
+        const s = stintOf(r);
+        return [r.coops ? r.coops.code : '', r.start_date, r.end_date || 'Still there', s.days, s.birds, s.empty, r.notes || ''];
+      }),
+      'This handler has not been assigned to a coop yet.'));
+
+    box.appendChild(sectionTitle('Total per coop'));
+    const perCoop = {};
+    stints.forEach(r => {
+      const code = r.coops ? r.coops.code : '';
+      const s = stintOf(r);
+      perCoop[code] = perCoop[code] || { days: 0, birds: 0, empty: 0 };
+      perCoop[code].days += s.days;
+      perCoop[code].birds += s.birds;
+      perCoop[code].empty += s.empty;
+    });
+    box.appendChild(simpleTable(['Coop', 'Total days', 'With birds', 'Empty days'],
+      Object.keys(perCoop).sort().map(k => [k, perCoop[k].days, perCoop[k].birds, perCoop[k].empty]),
+      'Nothing to total yet.'));
   }
 
   $('#assignForm').addEventListener('submit', async (e) => {
