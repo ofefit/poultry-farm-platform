@@ -74,6 +74,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
 <!-- App -->
 <main id="app" class="hidden">
+<div id="backupBanner" class="hidden"></div>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="daily" aria-selected="true">Daily check</button>
     <button role="tab" data-tab="mortality" aria-selected="false">Mortality</button>
@@ -390,7 +391,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <option value="coops">Coops</option>
       </select></label>
     </div>
-    <div class="actions"><button class="btn" type="button" id="histLoad">Show history</button></div>
+    <div class="actions"><button class="btn" type="button" id="histLoad">Show history</button>
+      <button class="btn secondary hidden" type="button" id="histMore">Load more</button></div>
     <div class="msg" id="histMsg"></div>
     <div class="table-wrap">
       <table>
@@ -1317,6 +1319,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     updateSyncBar();
     await flushQueue();
     await loadSummary();
+    await checkBackup();
   }
 
   async function loadSummary() {
@@ -1573,21 +1576,46 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     coops: 'Coop'
   };
 
-  async function loadHistory() {
+  // History loads one page at a time. "Load more" fetches the next page; nothing is dropped.
+  const HIST_PAGE = 1000;
+  const HIST_WARN_AT = 800;   // warn when a range is this close to a full page
+  let histState = null;       // { from, to, table, shown, total }
+
+  function histQuery(s) {
+    let q = client.from('audit_log').select('*', { count: 'exact' }).order('changed_at', { ascending: false });
+    if (s.from) q = q.gte('changed_at', s.from + 'T00:00:00');
+    if (s.to) q = q.lte('changed_at', s.to + 'T23:59:59');
+    if (s.table) q = q.eq('table_name', s.table);
+    return q;
+  }
+
+  async function loadHistory(more) {
     if (!navigator.onLine) { flash($('#histMsg'), 'History needs an internet connection.', false); return; }
-    const from = $('#histFrom').value;
-    const to = $('#histTo').value;
-    const table = $('#histTable').value;
-    let q = client.from('audit_log').select('*').order('changed_at', { ascending: false }).limit(1000);
-    if (from) q = q.gte('changed_at', from + 'T00:00:00');
-    if (to) q = q.lte('changed_at', to + 'T23:59:59');
-    if (table) q = q.eq('table_name', table);
-    const { data, error } = await q;
+    if (!more) {
+      histState = { from: $('#histFrom').value, to: $('#histTo').value, table: $('#histTable').value, shown: 0, total: 0 };
+      $('#histBody').innerHTML = '';
+    }
+    const { data, error, count } = await histQuery(histState).range(histState.shown, histState.shown + HIST_PAGE - 1);
     if (error) { flash($('#histMsg'), friendly(error), false); return; }
+    histState.total = count ?? histState.total;
+    histState.shown += data.length;
     renderHistory(data);
-    flash($('#histMsg'), data.length === 300
-      ? 'Showing the 300 most recent entries. Narrow the dates to see older ones.'
-      : data.length + (data.length === 1 ? ' entry found.' : ' entries found.'), true);
+    showHistoryStatus();
+  }
+
+  function showHistoryStatus() {
+    const s = histState;
+    const msg = $('#histMsg');
+    const n = (x) => x.toLocaleString('en-GB');
+    $('#histMore').classList.toggle('hidden', s.shown >= s.total);
+    if (s.total === 0) { flash(msg, 'No history found for these filters.', true); return; }
+    const text = 'Showing ' + n(s.shown) + ' of ' + n(s.total) + ' entries in this range.' +
+      (s.shown < s.total ? ' Press Load more to see the rest.' : '');
+    if (s.total >= HIST_WARN_AT) {
+      flash(msg, text + ' This range is close to the page size. Export a copy now to keep it safe.', false);
+    } else {
+      flash(msg, text, true);
+    }
   }
 
   function describeChange(row) {
@@ -1607,8 +1635,6 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   function renderHistory(rows) {
     const body = $('#histBody');
-    body.innerHTML = '';
-    if (!rows.length) { emptyRow(body, 5, 'No history found for these filters.'); return; }
     rows.forEach(r => {
       const tr = document.createElement('tr');
       tr.appendChild(cell(new Date(r.changed_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })));
@@ -2682,6 +2708,254 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     });
   });
 
+  // ---------- Backups: database size and time since the last export ----------
+  const DB_LIMIT_BYTES = 500 * 1024 * 1024;   // Supabase free-plan database size. Change if the plan changes.
+  const BACKUP_WARN_PCT = 80;                  // warn when the database is this full
+  const BACKUP_REMIND_DAYS = 30;               // remind when no export has been made this long
+  const BACKUP_KEY = 'farmbackup_last';        // kept on this device
+
+  const megabytes = (b) => Math.round(b / 1048576).toLocaleString('en-GB') + ' MB';
+
+  async function checkBackup() {
+    const banner = $('#backupBanner');
+    banner.className = 'hidden';
+    if (!navigator.onLine || !profile || !['admin', 'manager', 'director'].includes(profile.role)) return;
+
+    const lines = [];
+    const usage = await client.rpc('farm_usage');
+    if (!usage.error && usage.data && usage.data[0]) {
+      const used = Number(usage.data[0].db_bytes);
+      const pct = Math.round(used / DB_LIMIT_BYTES * 100);
+      if (pct >= BACKUP_WARN_PCT) {
+        lines.push('The database is ' + pct + '% full (' + megabytes(used) + ' of ' +
+          megabytes(DB_LIMIT_BYTES) + '). Export your records now and keep a copy off the platform.');
+      }
+    }
+    const last = localStorage.getItem(BACKUP_KEY);
+    if (!last || daysBetween(todayISO(), last) >= BACKUP_REMIND_DAYS) {
+      lines.push(last
+        ? 'Your last export on this device was on ' + last + '. Export a copy this month.'
+        : 'No export has been made on this device yet. Export a copy of your records.');
+    }
+    if (lines.length) {
+      banner.className = 'msg err show';
+      banner.textContent = lines.join(' ');
+    }
+  }
+
+  // ---------- Export to spreadsheet (CSV), opens in Excel or Google Sheets ----------
+  function csvCell(v) {
+    if (v === null || v === undefined) return '';
+    const s = String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function downloadCsv(fileName, headers, rows) {
+    const text = [headers, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Every row of a query, one page at a time. makeQuery returns a fresh query each time.
+  async function fetchAll(makeQuery) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await makeQuery().range(from, from + 999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) return out;
+    }
+  }
+
+  const nameById = (list, id, field = 'name') => {
+    const x = list.find(i => i.id === id);
+    return x ? x[field] : '';
+  };
+  const DAILY_HEADERS = ['Date', 'Coop', 'Temp AM (C)', 'Temp PM (C)', 'Feed (kg)', 'Water (L)', 'Deaths', 'Eggs'];
+  const dailyRow = (r) => [r.record_date, r.coop, r.temp_am_c, r.temp_pm_c, r.feed_kg, r.water_l, r.deaths, r.eggs];
+
+  const EXPORTS = {
+    today: async () => ({
+      name: 'daily-records',
+      headers: DAILY_HEADERS,
+      rows: (await fetchAll(() => client.from('v_daily_summary').select('*')
+        .order('record_date', { ascending: false }).order('coop'))).map(dailyRow)
+    }),
+    summary: async () => {
+      const period = $('#sumPeriod').value;
+      const range = summaryRange(period, $('#sumDate').value || todayISO());
+      const rows = await fetchAll(() => client.from('v_daily_summary').select('*')
+        .gte('record_date', range.from).lte('record_date', range.to).order('record_date'));
+      return { name: 'farm-summary-' + period + '-' + range.from, headers: DAILY_HEADERS, rows: rows.map(dailyRow) };
+    },
+    history: async () => {
+      const s = { from: $('#histFrom').value, to: $('#histTo').value, table: $('#histTable').value };
+      const rows = await fetchAll(() => histQuery(s));
+      return {
+        name: 'change-history',
+        headers: ['When', 'Who', 'Type', 'Record', 'Action', 'Change'],
+        rows: rows.map(r => [
+          new Date(r.changed_at).toLocaleString('en-GB'), r.changed_by_name || 'Database (no user)',
+          TABLE_LABEL[r.table_name] || r.table_name, describeRecord(r), r.action, describeChange(r)
+        ])
+      };
+    },
+    customers: async () => {
+      const [list, owed, crates] = await Promise.all([
+        fetchAll(() => client.from('customers').select('id, name, customer_type, phone, address, credit_limit').order('name')),
+        fetchAll(() => client.from('v_customer_balance').select('customer_id, owed')),
+        fetchAll(() => client.from('v_crate_balance').select('customer_id, crates_owed'))
+      ]);
+      const owedBy = Object.fromEntries(owed.map(x => [x.customer_id, x.owed]));
+      const cratesBy = Object.fromEntries(crates.map(x => [x.customer_id, x.crates_owed]));
+      return {
+        name: 'customers',
+        headers: ['Name', 'Type', 'Phone', 'Address', 'Credit limit (GHS)', 'Owes (GHS)', 'Crates owed'],
+        rows: list.map(c => [c.name, c.customer_type, c.phone, c.address, c.credit_limit,
+          owedBy[c.id] ?? 0, cratesBy[c.id] ?? 0])
+      };
+    },
+    sales: async () => {
+      const rows = await fetchAll(() => client.from('v_invoice_balance').select('*').order('invoice_date', { ascending: false }));
+      return {
+        name: 'invoices',
+        headers: ['Invoice', 'Invoice date', 'Due date', 'Customer', 'Status', 'Total (GHS)', 'Paid (GHS)', 'Balance (GHS)'],
+        rows: rows.map(r => [r.invoice_no, r.invoice_date, r.due_date, nameById(finCustomers, r.customer_id),
+          r.status, r.total, r.paid, r.balance])
+      };
+    },
+    payments: async () => {
+      const rows = await fetchAll(() => client.from('payments').select('*').order('payment_date', { ascending: false }));
+      return {
+        name: 'payments',
+        headers: ['Date', 'Customer', 'Amount (GHS)', 'Method', 'Received into', 'Reference', 'Notes'],
+        rows: rows.map(p => [p.payment_date, nameById(finCustomers, p.customer_id), p.amount, p.method,
+          nameById(finAccounts, p.account_id), p.reference, p.notes])
+      };
+    },
+    receivables: async () => {
+      const today = todayISO();
+      const rows = await fetchAll(() => client.from('v_invoice_balance').select('*')
+        .eq('status', 'open').gt('balance', 0).order('due_date'));
+      return {
+        name: 'receivables',
+        headers: ['Invoice', 'Customer', 'Phone', 'Due date', 'Balance (GHS)', 'Days late'],
+        rows: rows.map(r => {
+          const cust = finCustomers.find(c => c.id === r.customer_id);
+          return [r.invoice_no, cust ? cust.name : '', cust ? cust.phone : '', r.due_date, r.balance,
+            Math.max(0, Math.floor(daysBetween(today, r.due_date)))];
+        })
+      };
+    },
+    accounts: async () => {
+      const rows = await fetchAll(() => client.from('v_account_balance').select('*').order('name'));
+      return {
+        name: 'account-balances',
+        headers: ['Account', 'Type', 'Balance (GHS)'],
+        rows: rows.map(a => [a.name, ACCOUNT_KIND_LABEL[a.kind] || a.kind, a.balance])
+      };
+    },
+    prices: async () => {
+      const rows = await fetchAll(() => client.from('price_list').select('*').order('effective_from', { ascending: false }));
+      return {
+        name: 'prices',
+        headers: ['Product', 'For', 'Unit price (GHS)', 'Applies from'],
+        rows: rows.map(p => [nameById(finProducts, p.product_id), p.customer_type || 'All customers', p.unit_price, p.effective_from])
+      };
+    },
+    flocks: async () => {
+      const [rows, coops] = await Promise.all([
+        fetchAll(() => client.from('flocks').select('*').order('placed_on', { ascending: false })),
+        fetchAll(() => client.from('coops').select('id, code'))
+      ]);
+      return {
+        name: 'flocks',
+        headers: ['Code', 'Coop', 'Type', 'Breed', 'Placed on', 'Birds placed', 'Source', 'Status', 'Closed on'],
+        rows: rows.map(f => [f.code, nameById(coops, f.coop_id, 'code'), f.bird_type, f.breed, f.placed_on,
+          f.placed_count, f.source, f.status, f.closed_on])
+      };
+    },
+    handlers: async () => {
+      const rows = await fetchAll(() => client.from('handlers').select('*').order('full_name'));
+      return {
+        name: 'handlers',
+        headers: ['Name', 'Phone', 'Status'],
+        rows: rows.map(h => [h.full_name, h.phone, h.active ? 'Active' : 'Inactive'])
+      };
+    },
+    assignments: async () => ({
+      name: 'coop-assignments',
+      headers: ['Coop', 'Handler', 'From', 'To', 'Days', 'With birds', 'Empty days', 'Notes'],
+      rows: assignRows.map(r => {
+        const s = stintOf(r);
+        return [r.coops ? r.coops.code : '', r.handlers ? r.handlers.full_name : '', r.start_date,
+          r.end_date || 'Still there', s.days, s.birds, s.empty, r.notes || ''];
+      })
+    }),
+    medicines: async () => {
+      const rows = await fetchAll(() => client.from('medicines').select('*'));
+      const headers = rows.length ? Object.keys(rows[0]) : [];
+      return { name: 'medicines', headers, rows: rows.map(r => headers.map(h => r[h])) };
+    }
+  };
+
+  const EXPORT_LABEL = {
+    today: 'Export daily records (CSV)',
+    summary: 'Export this summary (CSV)',
+    history: 'Export this history (CSV)',
+    customers: 'Export customers (CSV)',
+    sales: 'Export invoices (CSV)',
+    payments: 'Export payments (CSV)',
+    receivables: 'Export receivables (CSV)',
+    accounts: 'Export account balances (CSV)',
+    prices: 'Export prices (CSV)',
+    flocks: 'Export flocks (CSV)',
+    handlers: 'Export handlers (CSV)',
+    assignments: 'Export coop assignments (CSV)',
+    medicines: 'Export medicines (CSV)'
+  };
+
+  // Which export buttons appear at the top of each page
+  const EXPORT_PANELS = {
+    today: ['today'], summary: ['summary'], history: ['history'], customers: ['customers'],
+    sales: ['sales'], payments: ['payments'], receivables: ['receivables'], accounts: ['accounts'],
+    prices: ['prices'], flocks: ['flocks'], handlers: ['handlers', 'assignments'], 'medicine-list': ['medicines']
+  };
+
+  async function runExport(kind, box) {
+    const msg = box.querySelector('.msg');
+    if (!navigator.onLine) { flash(msg, 'Exports need an internet connection.', false); return; }
+    try {
+      const { name, headers, rows } = await EXPORTS[kind]();
+      if (!rows.length) { flash(msg, 'Nothing to export here yet.', false); return; }
+      const file = 'farm-' + name + '-' + todayISO() + '.csv';
+      downloadCsv(file, headers, rows);
+      localStorage.setItem(BACKUP_KEY, todayISO());
+      flash(msg, rows.length + (rows.length === 1 ? ' row' : ' rows') + ' exported to ' + file + '.', true);
+      checkBackup();
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  Object.entries(EXPORT_PANELS).forEach(([panel, kinds]) => {
+    const section = $('[data-panel="' + panel + '"]');
+    if (!section) return;
+    const box = document.createElement('div');
+    box.className = 'actions';
+    kinds.forEach(kind => box.appendChild(button(EXPORT_LABEL[kind], () => runExport(kind, box))));
+    const msg = document.createElement('div');
+    msg.className = 'msg';
+    box.appendChild(msg);
+    section.prepend(box);
+  });
+
   // ---------- Sign in / out ----------
   // Show or hide the password, so the person can check what they typed
   $('#showPassword').addEventListener('change', (e) => {
@@ -2722,7 +2996,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   window.addEventListener('offline', updateSyncBar);
   $('#retryFailed').addEventListener('click', retryFailed);
   $('#corrLoad').addEventListener('click', () => loadCorrections());
-  $('#histLoad').addEventListener('click', () => loadHistory());
+  $('#histLoad').addEventListener('click', () => loadHistory(false));
+  $('#histMore').addEventListener('click', () => loadHistory(true));
   setInterval(() => { flushQueue(); }, 60000);
 
   // ---------- Start ----------
