@@ -421,7 +421,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <label>Reference or transaction ID<input type="text" name="reference"></label>
           <label class="full">Notes<input type="text" name="notes"></label>
         </div>
-        <p class="muted">The payment is applied to the customer's oldest open invoices first. Any amount left over is held as credit.</p>
+        <h2 style="margin-top:16px;font-size:15px">Apply to invoices</h2>
+        <p class="muted" id="payInvHint">Choose a customer to see their open invoices.</p>
+        <div class="table-wrap hidden" id="payInvWrap">
+          <table>
+            <thead><tr><th>Invoice</th><th>Invoice date</th><th>Due</th><th>Balance</th><th>Apply (GH₵)</th></tr></thead>
+            <tbody id="payInvBody"></tbody>
+          </table>
+        </div>
+        <p class="muted" id="payInvSummary"></p>
         <div class="actions"><button class="btn" type="submit">Save payment</button></div>
         <div class="msg" id="payMsg"></div>
       </form>
@@ -1769,6 +1777,74 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
 
   // Payments
+  // ---------- Payments: choose the invoices and the amount for each ----------
+  let payOpen = [];
+
+  function payAllocInputs() {
+    return Array.from($$('#payInvBody input.payAlloc'));
+  }
+
+  function updatePaySummary() {
+    if (!payOpen.length) { $('#payInvSummary').textContent = ''; return; }
+    const amount = round2(Number($('#payForm').elements.amount.value || 0));
+    const applied = round2(payAllocInputs().reduce((s, i) => s + Number(i.value || 0), 0));
+    const credit = round2(amount - applied);
+    $('#payInvSummary').textContent = 'Applied to invoices: ' + money(applied) +
+      (credit > 0 ? '. Left over, held as credit: ' + money(credit) : '');
+  }
+
+  async function loadPayInvoices(customerId) {
+    const body = $('#payInvBody');
+    body.innerHTML = '';
+    payOpen = [];
+    $('#payInvSummary').textContent = '';
+    if (!customerId) {
+      $('#payInvWrap').classList.add('hidden');
+      $('#payInvHint').textContent = 'Choose a customer to see their open invoices.';
+      return;
+    }
+    const { data, error } = await client.from('v_invoice_balance')
+      .select('invoice_id, invoice_no, invoice_date, due_date, balance')
+      .eq('customer_id', customerId).eq('status', 'open').gt('balance', 0)
+      .order('invoice_date');
+    if (error) { flash($('#payMsg'), friendly(error), false); return; }
+    payOpen = data;
+    if (!data.length) {
+      $('#payInvWrap').classList.add('hidden');
+      $('#payInvHint').textContent = 'This customer has no open invoices. Any payment is held as credit.';
+      updatePaySummary();
+      return;
+    }
+    $('#payInvHint').textContent = 'Enter the amount for each invoice. Partial payments are fine.';
+    $('#payInvWrap').classList.remove('hidden');
+    data.forEach(inv => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(inv.invoice_no));
+      tr.appendChild(cell(inv.invoice_date));
+      tr.appendChild(cell(inv.due_date));
+      tr.appendChild(cell(money(inv.balance)));
+      const td = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = '0.01';
+      input.inputMode = 'decimal';
+      input.className = 'payAlloc';
+      input.placeholder = '0.00';
+      input.dataset.invoice = inv.invoice_id;
+      input.dataset.balance = inv.balance;
+      input.addEventListener('input', updatePaySummary);
+      td.appendChild(input);
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+    updatePaySummary();
+  }
+
+  $('#payForm').elements.customer_id.addEventListener('change', () =>
+    loadPayInvoices($('#payForm').elements.customer_id.value));
+  $('#payForm').elements.amount.addEventListener('input', updatePaySummary);
+
   $('#payForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;
@@ -1777,38 +1853,47 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const amount = round2(Number(v.amount));
     if (!(amount > 0)) { flash(msg, 'Enter an amount above 0.', false); return; }
 
+    const allocs = [];
+    for (const input of payAllocInputs()) {
+      const val = round2(Number(input.value || 0));
+      if (val < 0) { flash(msg, 'Amounts applied cannot be negative.', false); return; }
+      if (val > round2(Number(input.dataset.balance))) {
+        flash(msg, 'An amount is more than that invoice still owes.', false);
+        return;
+      }
+      if (val > 0) allocs.push({ invoice_id: input.dataset.invoice, amount: val });
+    }
+    const applied = round2(allocs.reduce((s, a) => s + a.amount, 0));
+    if (applied > amount) {
+      flash(msg, 'The amounts applied (' + money(applied) + ') are more than the payment (' + money(amount) + ').', false);
+      return;
+    }
+    const credit = round2(amount - applied);
+
     const { data: pay, error } = await client.from('payments').insert({
       customer_id: v.customer_id, payment_date: v.payment_date, amount,
       method: v.method, account_id: v.account_id, reference: v.reference, notes: v.notes
     }).select('id').single();
     if (error) { flash(msg, friendly(error), false); return; }
 
-    // Apply to the customer's open invoices, oldest first.
-    const { data: open, error: openErr } = await client.from('v_invoice_balance')
-      .select('invoice_id, balance, invoice_date').eq('customer_id', v.customer_id)
-      .eq('status', 'open').gt('balance', 0).order('invoice_date');
-    if (openErr) { flash(msg, 'Payment saved, but invoices could not be checked: ' + friendly(openErr), false); return; }
-
-    let remaining = amount;
-    let applied = 0;
-    for (const inv of open) {
-      if (remaining <= 0) break;
-      const now = round2(Math.min(remaining, Number(inv.balance)));
+    if (allocs.length) {
       const { error: allocErr } = await client.from('payment_allocations')
-        .insert({ payment_id: pay.id, invoice_id: inv.invoice_id, amount: now });
+        .insert(allocs.map(a => ({ ...a, payment_id: pay.id })));
       if (allocErr) {
-        flash(msg, 'Payment saved, but it could not be applied to every invoice: ' + friendly(allocErr) + ' Check the Receivables tab.', false);
-        break;
+        flash(msg, 'Payment saved, but its invoice amounts were not: ' + friendly(allocErr) +
+          ' Check the Receivables tab before doing anything else.', false);
+        await loadFinance();
+        return;
       }
-      remaining = round2(remaining - now);
-      applied = round2(applied + now);
     }
 
     form.reset();
     form.elements.payment_date.value = todayISO();
+    await loadPayInvoices(null);
     await loadFinance();
-    flash(msg, 'Payment saved. ' + money(applied) + ' applied to invoices' +
-      (remaining > 0 ? '; ' + money(remaining) + ' is held as credit for this customer.' : '.'), true);
+    flash(msg, 'Payment saved. ' + money(applied) + ' applied to ' + allocs.length +
+      (allocs.length === 1 ? ' invoice' : ' invoices') +
+      (credit > 0 ? '; ' + money(credit) + ' held as credit.' : '.'), true);
   });
 
   async function loadPayments() {
