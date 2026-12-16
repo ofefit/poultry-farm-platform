@@ -347,7 +347,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
   <!-- Customers -->
   <section class="card hidden" data-panel="customers" data-finance-only>
-    <div data-sales-write>
+    <div data-sales-write id="custFormWrap">
       <h2 id="custHeading">Add a customer</h2>
       <form id="custForm">
         <div class="grid">
@@ -364,13 +364,16 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <div class="msg" id="custMsg"></div>
       </form>
     </div>
-    <h2 style="margin-top:20px">Customers</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Owes</th><th>Crates owed</th><th></th></tr></thead>
-        <tbody id="custBody"></tbody>
-      </table>
+    <div id="custListWrap">
+      <h2 style="margin-top:20px">Customers</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Owes</th><th>Crates owed</th><th></th></tr></thead>
+          <tbody id="custBody"></tbody>
+        </table>
+      </div>
     </div>
+    <div id="custProfile" class="hidden"></div>
   </section>
 
   <!-- Sales -->
@@ -990,7 +993,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const canAudit = ['admin', 'manager', 'director', 'auditor'].includes(profile.role);
     $$('[data-audit-only]').forEach(el => show(el, canAudit));
     $('#histTo').value = todayISO();
-    $('#histFrom').value = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    $('#histFrom').value = twoYearsAgo();
     const canFin = FIN_ROLES.includes(profile.role);
     $$('[data-finance-only]').forEach(el => show(el, canFin));
     $$('[data-sales-write]').forEach(el => show(el, SALES_WRITE.includes(profile.role)));
@@ -1198,7 +1201,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const from = $('#histFrom').value;
     const to = $('#histTo').value;
     const table = $('#histTable').value;
-    let q = client.from('audit_log').select('*').order('changed_at', { ascending: false }).limit(300);
+    let q = client.from('audit_log').select('*').order('changed_at', { ascending: false }).limit(1000);
     if (from) q = q.gte('changed_at', from + 'T00:00:00');
     if (to) q = q.lte('changed_at', to + 'T23:59:59');
     if (table) q = q.eq('table_name', table);
@@ -1238,6 +1241,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       tr.appendChild(cell(describeChange(r)));
       body.appendChild(tr);
     });
+  }
+
+  // Finance history is kept and shown for at least two years
+  function twoYearsAgo() {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - 2);
+    return d.toISOString().slice(0, 10);
   }
 
   // ---------- Finance: customers, sales, payments, accounts (Phase 2) ----------
@@ -1308,12 +1318,127 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     if (!list.data.length) { emptyRow(body, 6, 'No customers yet.'); return; }
     list.data.forEach(c => {
       const tr = document.createElement('tr');
-      [c.name, c.customer_type, c.phone, money(owedBy[c.id] || 0), cratesBy[c.id] ?? 0].forEach(v => tr.appendChild(cell(v)));
+      const nameTd = document.createElement('td');
+      const nameLink = document.createElement('a');
+      nameLink.href = '#';
+      nameLink.textContent = c.name;
+      nameLink.addEventListener('click', (e) => { e.preventDefault(); openCustomerProfile(c.id); });
+      nameTd.appendChild(nameLink);
+      tr.appendChild(nameTd);
+      [c.customer_type, c.phone, money(owedBy[c.id] || 0), cratesBy[c.id] ?? 0].forEach(v => tr.appendChild(cell(v)));
       const td = document.createElement('td');
       td.appendChild(button('Edit', () => startEditCustomer(c)));
       tr.appendChild(td);
       body.appendChild(tr);
     });
+  }
+
+  // ---------- Customer profile: details, balance, invoices, payments, crates ----------
+  function showCustomerList() {
+    const box = $('#custProfile');
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    $('#custFormWrap').classList.remove('hidden');
+    $('#custListWrap').classList.remove('hidden');
+    loadCustomers();
+  }
+
+  // Back from an invoice opened on a profile returns to that profile
+  function profileReturn(customerId) {
+    return {
+      label: 'customer profile',
+      go: () => {
+        $('nav.tabs button[data-tab="customers"]').click();
+        openCustomerProfile(customerId);
+      }
+    };
+  }
+
+  function invoiceTable(rows, customerId, emptyText) {
+    return simpleTable(['Invoice', 'Date', 'Due', 'Total', 'Balance', 'Status'],
+      rows.map(r => [
+        invoiceLinkCell(r, profileReturn(customerId)),
+        r.invoice_date,
+        r.due_date,
+        money(r.total),
+        money(r.balance),
+        r.status === 'void' ? 'Void' : (Number(r.balance) <= 0 ? 'Paid' : (Number(r.paid) > 0 ? 'Part paid' : 'Unpaid'))
+      ]),
+      emptyText);
+  }
+
+  async function openCustomerProfile(id) {
+    $('#custFormWrap').classList.add('hidden');
+    $('#custListWrap').classList.add('hidden');
+    const box = $('#custProfile');
+    box.innerHTML = '';
+    box.classList.remove('hidden');
+    const loading = document.createElement('p');
+    loading.className = 'muted';
+    loading.textContent = 'Loading customer...';
+    box.appendChild(loading);
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    const [cust, invs, pays, crates, owed] = await Promise.all([
+      client.from('customers').select('id, name, phone, address, customer_type, credit_limit').eq('id', id).single(),
+      client.from('v_invoice_balance')
+        .select('invoice_id, invoice_no, customer_id, invoice_date, due_date, status, total, paid, balance')
+        .eq('customer_id', id).order('invoice_date', { ascending: false }),
+      client.from('payments').select('id, payment_date, amount, method, reference, account_id')
+        .eq('customer_id', id).order('payment_date', { ascending: false }),
+      client.from('crate_movements').select('movement_date, crates_out, crates_in, notes')
+        .eq('customer_id', id).order('movement_date', { ascending: false }),
+      client.from('v_customer_balance').select('owed').eq('customer_id', id).maybeSingle()
+    ]);
+    box.innerHTML = '';
+    const err = cust.error || invs.error || pays.error || crates.error || owed.error;
+    if (err) {
+      const p = document.createElement('div');
+      p.className = 'msg err show';
+      p.textContent = friendly(err);
+      box.appendChild(p);
+      return;
+    }
+
+    const c = cust.data;
+    const top = document.createElement('div');
+    top.className = 'actions';
+    top.appendChild(button('← Back to customers', showCustomerList));
+    top.appendChild(button('Edit customer', () => { showCustomerList(); startEditCustomer(c); }));
+    box.appendChild(top);
+
+    const h = document.createElement('h2');
+    h.textContent = c.name;
+    box.appendChild(h);
+    box.appendChild(infoRow('Type', c.customer_type));
+    box.appendChild(infoRow('Phone', c.phone || 'Not recorded'));
+    box.appendChild(infoRow('Address', c.address || 'Not recorded'));
+    box.appendChild(infoRow('Credit limit', c.credit_limit == null ? 'None set' : money(c.credit_limit)));
+
+    const bal = Number(owed.data ? owed.data.owed : 0);
+    box.appendChild(infoRow('Balance',
+      bal < 0 ? 'Credit held: ' + money(-bal) : (bal === 0 ? 'Nothing owing' : 'Owes ' + money(bal))));
+    const cratesOwed = crates.data.reduce((s, x) => s + Number(x.crates_out || 0) - Number(x.crates_in || 0), 0);
+    box.appendChild(infoRow('Crates owed', cratesOwed));
+
+    box.appendChild(sectionTitle('Open invoices'));
+    box.appendChild(invoiceTable(invs.data.filter(r => r.status === 'open' && Number(r.balance) > 0), id, 'No open invoices.'));
+
+    box.appendChild(sectionTitle('Invoice history'));
+    box.appendChild(invoiceTable(invs.data, id, 'No invoices yet.'));
+
+    box.appendChild(sectionTitle('Payments'));
+    box.appendChild(simpleTable(['Date', 'Amount', 'Method', 'Received into', 'Reference'],
+      pays.data.map(p => {
+        const acct = finAccounts.find(a => a.id === p.account_id);
+        return [p.payment_date, money(p.amount), p.method, acct ? acct.name : '', p.reference || ''];
+      }),
+      'No payments yet.'));
+
+    box.appendChild(sectionTitle('Crate movements'));
+    box.appendChild(simpleTable(['Date', 'Delivered', 'Returned', 'Notes'],
+      crates.data.map(x => [x.movement_date, x.crates_out, x.crates_in, x.notes || '']),
+      'No crate movements yet.'));
   }
 
   // Customers: add, or edit an existing one in the same form
@@ -1501,7 +1626,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   async function loadInvoices() {
     const { data, error } = await client.from('v_invoice_balance').select('*')
-      .order('invoice_date', { ascending: false }).limit(50);
+      .gte('invoice_date', twoYearsAgo()).order('invoice_date', { ascending: false });
     if (error) throw error;
     const body = $('#invBody');
     body.innerHTML = '';
@@ -1513,7 +1638,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const link = document.createElement('a');
       link.href = '#';
       link.textContent = r.invoice_no;
-      link.addEventListener('click', (e) => { e.preventDefault(); showInvoice(r); });
+      link.addEventListener('click', (e) => { e.preventDefault(); invoiceReturn = null; showInvoice(r); });
       first.appendChild(link);
       tr.appendChild(first);
       [r.invoice_date, cust ? cust.name : '', money(r.total), money(r.balance),
@@ -1609,8 +1734,17 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
 
   // ---------- Invoice details page (Back returns to the list) ----------
-  // Which page the details page came from. Set when an invoice is opened from another tab.
-  let invoiceReturnTab = null;
+  // Where Back goes when an invoice was opened from another page: { label, go }.
+  // Null when the invoice was opened from the Sales list.
+  let invoiceReturn = null;
+
+  const RECEIVABLES_RETURN = {
+    label: 'Receivables',
+    go: () => {
+      $('nav.tabs button[data-tab="receivables"]').click();
+      loadReceivables();
+    }
+  };
 
   // Back: returns to the page the invoice was opened from, or to the invoice list.
   function showInvoiceList() {
@@ -1619,30 +1753,26 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     box.innerHTML = '';
     $('#invFormWrap').classList.remove('hidden');
     $('#invListWrap').classList.remove('hidden');
-    const back = invoiceReturnTab;
-    invoiceReturnTab = null;
-    if (back) {
-      $('nav.tabs button[data-tab="' + back + '"]').click();
-      if (back === 'receivables') loadReceivables();
-    } else {
-      loadInvoices();
-    }
+    const back = invoiceReturn;
+    invoiceReturn = null;
+    if (back) back.go();
+    else loadInvoices();
   }
 
-  // Opens an invoice's details from another page (for example Receivables)
-  function openInvoice(r, fromTab) {
-    invoiceReturnTab = fromTab;
+  // Opens an invoice's details. from is null, or a { label, go } return object.
+  function openInvoice(r, from) {
+    invoiceReturn = from;
     $('nav.tabs button[data-tab="sales"]').click();
     showInvoice(r);
   }
 
   // An invoice number that opens its details page
-  function invoiceLinkCell(r, fromTab) {
+  function invoiceLinkCell(r, from) {
     const td = document.createElement('td');
     const link = document.createElement('a');
     link.href = '#';
     link.textContent = r.invoice_no;
-    link.addEventListener('click', (e) => { e.preventDefault(); openInvoice(r, fromTab); });
+    link.addEventListener('click', (e) => { e.preventDefault(); openInvoice(r, from); });
     td.appendChild(link);
     return td;
   }
@@ -1674,7 +1804,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     if (!rows.length) emptyRow(tbody, headers.length, emptyText);
     rows.forEach(row => {
       const tr = document.createElement('tr');
-      row.forEach(v => tr.appendChild(cell(v)));
+      row.forEach(v => tr.appendChild(v instanceof Node ? v : cell(v)));
       tbody.appendChild(tr);
     });
     table.append(thead, tbody);
@@ -1715,9 +1845,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
     const top = document.createElement('div');
     top.className = 'actions';
-    const backLabel = invoiceReturnTab
-      ? '← Back to ' + $('nav.tabs button[data-tab="' + invoiceReturnTab + '"]').textContent.trim()
-      : '← Back to invoices';
+    const backLabel = invoiceReturn ? '← Back to ' + invoiceReturn.label : '← Back to invoices';
     top.appendChild(button(backLabel, showInvoiceList));
     box.appendChild(top);
 
@@ -1899,7 +2027,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   async function loadPayments() {
     const { data, error } = await client.from('payments')
       .select('id, payment_date, amount, method, reference, customer_id, account_id')
-      .order('payment_date', { ascending: false }).limit(50);
+      .gte('payment_date', twoYearsAgo()).order('payment_date', { ascending: false });
     if (error) throw error;
     const body = $('#payBody');
     body.innerHTML = '';
@@ -1965,7 +2093,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       buckets[bucket] = round2(buckets[bucket] + Number(r.balance));
       const cust = finCustomers.find(c => c.id === r.customer_id);
       const tr = document.createElement('tr');
-      tr.appendChild(invoiceLinkCell(r, 'receivables'));
+      tr.appendChild(invoiceLinkCell(r, RECEIVABLES_RETURN));
       tr.appendChild(cell(cust ? cust.name : ''));
       tr.appendChild(phoneCell(cust ? cust.phone : null));
       [r.due_date, money(r.balance), Math.max(late, 0), bucket].forEach(v => tr.appendChild(cell(v)));
