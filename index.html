@@ -543,6 +543,51 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 <script src="config.js"></script>
 <script>
 (function () {
+  // Busy buttons: while a save, send or reconcile action is running, its button
+  // shows "Working…" and is disabled, so it cannot be pressed twice. This wraps
+  // every form submit and button click listener added below, so no handler
+  // needs changing.
+  (function () {
+    const nativeAdd = EventTarget.prototype.addEventListener;
+    function lock(btn) {
+      if (!btn || btn.dataset.busy) return null;
+      btn.dataset.busy = '1';
+      btn.dataset.label = btn.textContent;
+      btn.textContent = 'Working…';
+      btn.disabled = true;
+      return function unlock() {
+        btn.disabled = false;
+        btn.textContent = btn.dataset.label;
+        delete btn.dataset.busy;
+        delete btn.dataset.label;
+      };
+    }
+    EventTarget.prototype.addEventListener = function (type, fn, opts) {
+      const onForm = type === 'submit' && this instanceof HTMLFormElement;
+      const onButton = type === 'click' && this instanceof HTMLButtonElement;
+      if (typeof fn !== 'function' || !(onForm || onButton)) {
+        return nativeAdd.call(this, type, fn, opts);
+      }
+      const target = this;
+      return nativeAdd.call(this, type, function (e) {
+        const btn = onForm ? (e.submitter || target.querySelector('button[type="submit"]')) : target;
+        const unlock = lock(btn);
+        let result;
+        try {
+          result = fn.call(this, e);
+        } catch (err) {
+          if (unlock) unlock();
+          throw err;
+        }
+        if (unlock) {
+          if (result && typeof result.then === 'function') result.then(unlock, unlock);
+          else unlock();
+        }
+        return result;
+      }, opts);
+    };
+  })();
+
   const { createClient } = window.supabase;
   const client = createClient(FARM_CONFIG.supabaseUrl, FARM_CONFIG.supabaseKey);
 
