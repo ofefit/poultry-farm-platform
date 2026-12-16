@@ -96,6 +96,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
     <button role="tab" data-tab="prices" aria-selected="false" data-finance-only class="hidden">Prices</button>
     <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
+    <button role="tab" data-tab="users" aria-selected="false" data-admin-only class="hidden">Users</button>
   </nav>
 
   <!-- Daily check -->
@@ -634,6 +635,38 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
 
   <!-- Accounts and mobile money reconciliation -->
+  <!-- Users (admin only): add staff logins, change roles, deactivate -->
+  <section class="card hidden" data-panel="users" data-admin-only>
+    <h2>Add a staff member</h2>
+    <p class="muted">First create the person's sign-in in Supabase (Authentication, Users, Add user, with their email and a password). Then add them here with the same email.</p>
+    <form id="staffForm">
+      <div class="grid">
+        <label>Email<input type="email" name="email" required autocomplete="off"></label>
+        <label>Full name<input type="text" name="full_name" required></label>
+        <label>Phone<input type="tel" name="phone" inputmode="tel"></label>
+        <label>Role<select name="role" required>
+          <option value="handler">Handler</option>
+          <option value="manager">Manager</option>
+          <option value="accountant">Accountant</option>
+          <option value="director">Director</option>
+          <option value="auditor">Auditor</option>
+          <option value="admin">Admin</option>
+        </select></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Add staff member</button></div>
+      <div class="msg" id="staffMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Staff</h2>
+    <div class="msg" id="staffListMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Role</th><th>Phone</th><th>Status</th><th></th></tr></thead>
+        <tbody id="staffBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- Money: expenses, supplier list, and unit costs for layers and broilers -->
   <section class="card hidden" data-panel="money" data-finance-only>
     <h2>Money</h2>
@@ -1489,6 +1522,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $$('[data-manager-only]').forEach(el => show(el, canManage));
     const canAudit = ['admin', 'manager', 'director', 'auditor'].includes(profile.role);
     $$('[data-audit-only]').forEach(el => show(el, canAudit));
+    $$('[data-admin-only]').forEach(el => show(el, profile.role === 'admin'));
     $('#histTo').value = todayISO();
     $('#histFrom').value = twoYearsAgo();
     const canFin = FIN_ROLES.includes(profile.role);
@@ -3474,6 +3508,72 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   $('#moneyShow').addEventListener('click', loadMoney);
 
+  // ---------- Users (admin only) ----------
+  const STAFF_ROLES = ['admin', 'director', 'manager', 'accountant', 'handler', 'auditor'];
+
+  async function loadStaff() {
+    const body = $('#staffBody');
+    const msg = $('#staffListMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    if (!navigator.onLine) { flash(msg, 'Staff changes need an internet connection.', false); return; }
+    const { data: { user } } = await client.auth.getUser();
+    const { data, error } = await client.from('profiles')
+      .select('id, full_name, role, phone, active').order('full_name');
+    if (error) { flash(msg, friendly(error), false); return; }
+
+    data.forEach(p => {
+      const isMe = user && p.id === user.id;
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(p.full_name + (isMe ? ' (you)' : '')));
+
+      const roleSel = document.createElement('select');
+      STAFF_ROLES.forEach(r => roleSel.add(new Option(r.charAt(0).toUpperCase() + r.slice(1), r)));
+      roleSel.value = p.role;
+      roleSel.disabled = isMe;
+      roleSel.addEventListener('change', () => updateStaff(p.id, { role: roleSel.value }, 'Role updated.'));
+      const tdRole = document.createElement('td'); tdRole.appendChild(roleSel); tr.appendChild(tdRole);
+
+      tr.appendChild(cell(p.phone || ''));
+      tr.appendChild(cell(p.active ? 'Active' : 'Inactive'));
+
+      const tdAct = document.createElement('td');
+      if (!isMe) {
+        tdAct.appendChild(button(p.active ? 'Deactivate' : 'Reactivate',
+          () => updateStaff(p.id, { active: !p.active }, p.active ? 'Deactivated.' : 'Reactivated.')));
+      }
+      tr.appendChild(tdAct);
+      body.appendChild(tr);
+    });
+  }
+
+  async function updateStaff(id, changes, doneText) {
+    const msg = $('#staffListMsg');
+    if (!navigator.onLine) { flash(msg, 'Staff changes need an internet connection.', false); return; }
+    const { error } = await client.from('profiles').update(changes).eq('id', id);
+    if (error) { await loadStaff(); flash($('#staffListMsg'), friendly(error), false); return; }
+    await loadStaff();
+    flash($('#staffListMsg'), doneText, true);
+  }
+
+  $('#staffForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#staffMsg');
+    if (!navigator.onLine) { flash(msg, 'Adding staff needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.rpc('add_staff_login', {
+      p_email: v.email,
+      p_full_name: v.full_name,
+      p_role: v.role,
+      p_phone: v.phone
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    flash(msg, 'Staff member added. They can now sign in with their email and password.', true);
+    await loadStaff();
+  });
+
   // ---------- Transfers between accounts ----------
   async function loadTransfers() {
     const body = $('#transferBody');
@@ -3625,6 +3725,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'medicine-list') loadProgramme();
       if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
       if (tab === 'accounts') loadMoneyRefs();
+      if (tab === 'users') loadStaff();
       if (tab === 'feed') loadFeed();
     });
   });
