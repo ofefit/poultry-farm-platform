@@ -95,6 +95,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="receivables" aria-selected="false" data-finance-only class="hidden">Receivables</button>
     <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
     <button role="tab" data-tab="prices" aria-selected="false" data-finance-only class="hidden">Prices</button>
+    <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
   </nav>
 
   <!-- Daily check -->
@@ -242,6 +243,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <label>Feed type<select name="feed_type" class="feedSelect" required></select></label>
         <label>Bags<input type="number" min="1" step="1" name="bags" required inputmode="numeric"></label>
         <label>Kg per bag<input type="number" min="1" step="0.01" name="kg_per_bag" value="50" required inputmode="decimal"></label>
+        <label>Total cost (optional)<input type="number" min="0" step="0.01" name="total_cost" inputmode="decimal"></label>
         <label>Supplier<input type="text" name="supplier"></label>
         <label class="full">Notes<input type="text" name="notes"></label>
       </div>
@@ -400,6 +402,27 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <tbody id="medicineBody"></tbody>
       </table>
     </div>
+
+    <h2 style="margin-top:20px">Vaccine programme</h2>
+<p class="muted">Days are counted from each flock's placing date. The Today tab lists what is due or overdue. The starting programme must be checked with the vet or hatchery before use. Recording a vaccine on the Medicine tab marks it as done.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Bird type</th><th>Day</th><th>Vaccine</th><th>Repeat every (days)</th><th>Notes</th><th></th></tr></thead>
+        <tbody id="progBody"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:20px">Add to the programme</h2>
+    <form id="progForm">
+      <div class="grid">
+        <label>Bird type<select name="bird_type" required><option value="layer">Layer</option><option value="broiler">Broiler</option></select></label>
+        <label>Vaccine<select name="medicine_id" id="progVaccine" required></select></label>
+        <label>Day<input type="number" min="0" step="1" name="age_days" required inputmode="numeric"></label>
+        <label>Repeat every (days, optional)<input type="number" min="1" step="1" name="repeat_days" inputmode="numeric"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Add to programme</button></div>
+      <div class="msg" id="progMsg"></div>
+    </form>
   </section>
   <!-- Corrections (managers and admins) -->
   <section class="card hidden" data-panel="corrections" data-manager-only>
@@ -611,6 +634,83 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
 
   <!-- Accounts and mobile money reconciliation -->
+  <!-- Money: expenses, supplier list, and unit costs for layers and broilers -->
+  <section class="card hidden" data-panel="money" data-finance-only>
+    <h2>Money</h2>
+    <div class="grid">
+      <label>From<input type="date" id="moneyFrom"></label>
+      <label>To<input type="date" id="moneyTo"></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="moneyShow">Show</button></div>
+
+    <h2 style="margin-top:20px">Costs for the period</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Category</th><th>Total</th></tr></thead>
+        <tbody id="moneyBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Unit costs</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Measure</th><th>Value</th><th>How it is worked out</th></tr></thead>
+        <tbody id="moneyUnit"></tbody>
+      </table>
+    </div>
+    <p class="muted">Shared costs (feed bought, and any expense set to shared) are split between layers and broilers by the number of birds on active flocks.</p>
+
+    <div data-money-write>
+      <h2 style="margin-top:20px">Record an expense</h2>
+      <form id="expForm">
+        <div class="grid">
+          <label>Date<input type="date" name="expense_date" required></label>
+          <label>Category<select name="category" required>
+            <option value="Feed">Feed</option>
+            <option value="Chicks">Chicks</option>
+            <option value="Medicine and vaccines">Medicine and vaccines</option>
+            <option value="Labour">Labour</option>
+            <option value="Fuel and transport">Fuel and transport</option>
+            <option value="Utilities">Utilities</option>
+            <option value="Equipment and repairs">Equipment and repairs</option>
+            <option value="Packaging">Packaging</option>
+            <option value="Other">Other</option>
+          </select></label>
+          <label>Cost centre<select name="cost_centre" required>
+            <option value="layer">Layers</option>
+            <option value="broiler">Broilers</option>
+            <option value="shared">Shared</option>
+          </select></label>
+          <label>Supplier<select name="supplier_id" class="supplierSelect"></select></label>
+          <label>Paid from<select name="account_id" class="accountSelect"></select></label>
+          <label>Amount<input type="number" min="0.01" step="0.01" name="amount" required inputmode="decimal"></label>
+          <label class="full">Description<input type="text" name="description" required></label>
+          <label>Receipt or MoMo reference<input type="text" name="reference"></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Save expense</button></div>
+        <div class="msg" id="expMsg"></div>
+      </form>
+
+      <h2 style="margin-top:20px">Add a supplier</h2>
+      <form id="supplierForm">
+        <div class="grid">
+          <label>Name<input type="text" name="name" required></label>
+          <label>Phone<input type="tel" name="phone" inputmode="tel"></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Add supplier</button></div>
+        <div class="msg" id="supplierMsg"></div>
+      </form>
+    </div>
+
+    <h2 style="margin-top:20px">Expenses in the period</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Category</th><th>Cost centre</th><th>Description</th><th>Supplier</th><th>Paid from</th><th>Amount</th></tr></thead>
+        <tbody id="expBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="card hidden" data-panel="accounts" data-finance-only>
     <div data-money-write>
       <h2>Add an account</h2>
@@ -3088,6 +3188,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     if (!payload.feed_type) { flash(msg, 'Choose the feed type.', false); return; }
     payload.bags = Number(payload.bags);
     payload.kg_per_bag = payload.kg_per_bag ? Number(payload.kg_per_bag) : 50;
+    payload.total_cost = payload.total_cost ? Number(payload.total_cost) : null;
     payload.entered_at = new Date().toISOString();
     const res = await saveRecord('feed_purchases', payload);
     if (!res.ok) { flash(msg, friendly(res.error), false); return; }
@@ -3193,11 +3294,254 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         add(w.coop + ' · ' + w.medicine + ': ' + what + ' cannot be sold until ' + w.until + '.');
       });
 
+      // Vaccines due or overdue, per active flock, counted from its placing date.
+      const [flocks, sched] = await Promise.all([
+        client.from('flocks').select('id, coop_id, bird_type, placed_on').eq('status', 'active'),
+        client.from('vaccine_schedule').select('bird_type, age_days, repeat_days, medicine_id, medicines(name)').eq('active', true)
+      ]);
+      if (flocks.error) throw flocks.error;
+      if (sched.error) throw sched.error;
+      const vaccineIds = [...new Set(sched.data.map(s => s.medicine_id))];
+      const given = vaccineIds.length
+        ? await fetchAll(() => client.from('medicine_doses').select('flock_id, medicine_id, given_on')
+            .in('medicine_id', vaccineIds).gte('given_on', shiftDate(today, -400)))
+        : [];
+      const horizon = shiftDate(today, 7);
+      const recent = shiftDate(today, -14);
+      flocks.data.forEach(f => {
+        sched.data.filter(s => s.bird_type === f.bird_type).forEach(s => {
+          const name = s.medicine_id && s.medicines ? s.medicines.name : 'Vaccine';
+          const dueDates = [];
+          for (let k = 0; k < 60; k++) {
+            const age = s.age_days + (s.repeat_days ? k * s.repeat_days : 0);
+            const due = shiftDate(f.placed_on, age);
+            if (due > horizon) break;
+            dueDates.push({ age, due });
+            if (!s.repeat_days) break;
+          }
+          dueDates.forEach(o => {
+            if (o.due < recent) return;
+            const done = given.some(g => g.flock_id === f.id && g.medicine_id === s.medicine_id
+              && g.given_on >= shiftDate(o.due, -7) && g.given_on <= shiftDate(o.due, 7));
+            if (done) return;
+            const label = codeOf(f.coop_id) + ' · ' + name + ' (day ' + o.age + ')';
+            if (o.due < today) add(label + ' overdue, was due ' + o.due + '.');
+            else add(label + ' due ' + (o.due === today ? 'today' : o.due) + '.');
+          });
+        });
+      });
+
       if (!box.children.length) add('Nothing needs attention today.');
     } catch (e) {
       add(friendly(e));
     }
   }
+
+  // ---------- Money: expenses, suppliers, unit costs ----------
+  async function loadMoneyRefs() {
+    const { data, error } = await client.from('suppliers').select('id, name').eq('active', true).order('name');
+    if (error) { flash($('#expMsg'), friendly(error), false); return; }
+    $$('.supplierSelect').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option('None', ''));
+      data.forEach(s => sel.add(new Option(s.name, s.id)));
+      sel.value = keep;
+    });
+    $$('.accountSelect').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option('Not recorded', ''));
+      (finAccounts || []).forEach(a => sel.add(new Option(a.name, a.id)));
+      sel.value = keep;
+    });
+    const expDate = $('#expForm input[name="expense_date"]');
+    if (!expDate.value) expDate.value = todayISO();
+  }
+
+  async function loadMoney() {
+    const from = $('#moneyFrom').value;
+    const to = $('#moneyTo').value;
+    const body = $('#moneyBody');
+    const unit = $('#moneyUnit');
+    const list = $('#expBody');
+    [body, unit, list].forEach(b => { b.innerHTML = ''; });
+    if (!from || !to) return;
+    const note = (tbody, text) => { const tr = document.createElement('tr'); tr.appendChild(cell(text)); tbody.appendChild(tr); };
+    if (!navigator.onLine) { note(body, 'Offline. Money needs an internet connection.'); return; }
+
+    try {
+      const [expenses, feed, eggs, lines, flocks] = await Promise.all([
+        fetchAll(() => client.from('expenses')
+          .select('id, expense_date, category, cost_centre, description, amount, suppliers(name), accounts(name)')
+          .gte('expense_date', from).lte('expense_date', to).order('expense_date', { ascending: false })),
+        fetchAll(() => client.from('feed_purchases').select('purchased_on, feed_type, total_cost')
+          .gte('purchased_on', from).lte('purchased_on', to)),
+        fetchAll(() => client.from('egg_collections').select('record_date, total_eggs')
+          .gte('record_date', from).lte('record_date', to)),
+        fetchAll(() => client.from('invoice_lines').select('quantity, products(kind), invoices(invoice_date, status)')),
+        client.from('flocks').select('bird_type, placed_count').eq('status', 'active')
+      ]);
+      if (flocks.error) throw flocks.error;
+
+      // Every cost in the period, tagged with its cost centre.
+      const costs = expenses.map(e => ({ category: e.category, cc: e.cost_centre, amount: Number(e.amount) }));
+      feed.filter(f => f.total_cost !== null)
+        .forEach(f => costs.push({ category: 'Feed (bought)', cc: 'shared', amount: Number(f.total_cost) }));
+
+      const birdsOf = (type) => flocks.data.filter(f => f.bird_type === type)
+        .reduce((s, f) => s + Number(f.placed_count || 0), 0);
+      const layerBirds = birdsOf('layer');
+      const broilerBirds = birdsOf('broiler');
+      const layerShare = (layerBirds + broilerBirds) > 0 ? layerBirds / (layerBirds + broilerBirds) : 0.5;
+
+      const sumCc = (cc) => costs.filter(c => c.cc === cc).reduce((s, c) => s + c.amount, 0);
+      const shared = sumCc('shared');
+      const layerCost = sumCc('layer') + shared * layerShare;
+      const broilerCost = sumCc('broiler') + shared * (1 - layerShare);
+
+      const byCategory = {};
+      costs.forEach(c => { byCategory[c.category] = (byCategory[c.category] || 0) + c.amount; });
+      const categories = Object.keys(byCategory).sort();
+      if (!categories.length) note(body, 'No costs recorded in this period.');
+      categories.forEach(k => {
+        const tr = document.createElement('tr');
+        tr.appendChild(cell(k));
+        tr.appendChild(cell(money(round2(byCategory[k]))));
+        body.appendChild(tr);
+      });
+      const totalRow = document.createElement('tr');
+      totalRow.appendChild(cell('Total'));
+      totalRow.appendChild(cell(money(round2(costs.reduce((s, c) => s + c.amount, 0)))));
+      totalRow.style.fontWeight = '600';
+      body.appendChild(totalRow);
+
+      const eggCount = sumOf(eggs, 'total_eggs');
+      const birdsSold = lines
+        .filter(l => l.invoices && l.products && l.invoices.status === 'open'
+          && l.invoices.invoice_date >= from && l.invoices.invoice_date <= to && l.products.kind === 'broiler')
+        .reduce((s, l) => s + Number(l.quantity || 0), 0);
+
+      [
+        ['Layer costs', money(round2(layerCost)), 'Layer costs plus the layer share of shared costs'],
+        ['Eggs collected', eggCount, 'Total eggs in the daily egg records'],
+        ['Cost per egg', eggCount ? money(round2(layerCost / eggCount)) : '—', 'Layer costs ÷ eggs collected'],
+        ['Broiler costs', money(round2(broilerCost)), 'Broiler costs plus the broiler share of shared costs'],
+        ['Broilers sold', birdsSold, 'Broiler quantities on open invoices'],
+        ['Cost per broiler', birdsSold ? money(round2(broilerCost / birdsSold)) : '—', 'Broiler costs ÷ broilers sold']
+      ].forEach(([label, value, how]) => {
+        const tr = document.createElement('tr');
+        [label, value, how].forEach(v => tr.appendChild(cell(v)));
+        unit.appendChild(tr);
+      });
+
+      if (!expenses.length) note(list, 'No expenses recorded in this period.');
+      expenses.forEach(e => {
+        const tr = document.createElement('tr');
+        [e.expense_date, e.category, e.cost_centre, e.description,
+          e.suppliers ? e.suppliers.name : '', e.accounts ? e.accounts.name : '', money(round2(Number(e.amount)))]
+          .forEach(v => tr.appendChild(cell(v)));
+        list.appendChild(tr);
+      });
+    } catch (e) {
+      note(body, friendly(e));
+    }
+  }
+
+  $('#moneyShow').addEventListener('click', loadMoney);
+
+  $('#expForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#expMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording expenses needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('expenses').insert({
+      expense_date: v.expense_date,
+      category: v.category,
+      cost_centre: v.cost_centre,
+      supplier_id: v.supplier_id,
+      account_id: v.account_id,
+      amount: Number(v.amount),
+      description: v.description,
+      reference: v.reference
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    $('input[name="expense_date"]', form).value = todayISO();
+    flash(msg, 'Expense saved.', true);
+    await loadMoney();
+  });
+
+  $('#supplierForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#supplierMsg');
+    if (!navigator.onLine) { flash(msg, 'Adding suppliers needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('suppliers').insert({ name: v.name, phone: v.phone });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    flash(msg, 'Supplier added.', true);
+    await loadMoneyRefs();
+  });
+
+  // ---------- Vaccine programme (Medicine list tab) ----------
+  async function loadProgramme() {
+    const body = $('#progBody');
+    const msg = $('#progMsg');
+    body.innerHTML = '';
+    if (!navigator.onLine) { flash(msg, 'The vaccine programme needs an internet connection.', false); return; }
+    const [sched, vaccines] = await Promise.all([
+      client.from('vaccine_schedule').select('id, bird_type, age_days, repeat_days, notes, medicines(name)')
+        .eq('active', true).order('bird_type').order('age_days'),
+      client.from('medicines').select('id, name').eq('kind', 'vaccine').eq('active', true).order('name')
+    ]);
+    if (sched.error || vaccines.error) { flash(msg, friendly(sched.error || vaccines.error), false); return; }
+
+    const vaccineSel = $('#progVaccine');
+    vaccineSel.innerHTML = '';
+    vaccines.data.forEach(v => vaccineSel.add(new Option(v.name, v.id)));
+
+    sched.data.forEach(s => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(s.bird_type === 'layer' ? 'Layer' : 'Broiler'));
+      tr.appendChild(cell(s.age_days));
+      tr.appendChild(cell(s.medicines ? s.medicines.name : ''));
+      tr.appendChild(cell(s.repeat_days || 'Once'));
+      tr.appendChild(cell(s.notes || ''));
+      const td = document.createElement('td');
+      td.appendChild(button('Remove', async () => {
+        const { error } = await client.from('vaccine_schedule').update({ active: false }).eq('id', s.id);
+        if (error) { flash(msg, friendly(error), false); return; }
+        await loadProgramme();
+      }));
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+    if (!sched.data.length) flash(msg, 'No vaccines in the programme yet.', true);
+  }
+
+  $('#progForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#progMsg');
+    const v = cleanPayload(form);
+    const { error } = await client.from('vaccine_schedule').insert({
+      bird_type: v.bird_type,
+      medicine_id: v.medicine_id,
+      age_days: Number(v.age_days),
+      repeat_days: v.repeat_days ? Number(v.repeat_days) : null,
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    await loadProgramme();
+    flash(msg, 'Added to the programme.', true);
+  });
+
+  $('#moneyFrom').value = todayISO().slice(0, 8) + '01';
+  $('#moneyTo').value = todayISO();
 
   $('#roundDate').value = todayISO();
   $('#roundDate').addEventListener('change', loadRound);
@@ -3213,6 +3557,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'today') loadSummary();
       if (tab === 'summary') loadFarmSummary();
       if (tab === 'round') loadRound();
+      if (tab === 'medicine-list') loadProgramme();
+      if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
       if (tab === 'feed') loadFeed();
     });
   });
