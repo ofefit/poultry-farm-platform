@@ -80,6 +80,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
     <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
     <button role="tab" data-tab="today" aria-selected="false">Today</button>
+    <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
     <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
     <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
@@ -348,6 +349,18 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       </table>
     </div>
   </section>
+  <!-- Farm summary: day, week, month, year -->
+  <section class="card hidden" data-panel="summary">
+    <h2>Farm summary</h2>
+    <div class="grid">
+      <label>Period<select id="sumPeriod">
+        <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option>
+      </select></label>
+      <label>Date in the period<input type="date" id="sumDate"></label>
+    </div>
+    <div id="sumOut"></div>
+  </section>
+
   <!-- Customers -->
   <section class="card hidden" data-panel="customers" data-finance-only>
     <div data-sales-write id="custFormWrap">
@@ -1041,6 +1054,86 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       body.appendChild(tr);
     });
   }
+
+  // ---------- Farm summary: day, week, month or year, across all coops ----------
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const fmtDate = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const METRIC_HEADERS = ['Records', 'Deaths', 'Eggs', 'Feed kg', 'Water L', 'Avg temp AM', 'Avg temp PM'];
+
+  // The first and last day of the period that contains the chosen date. Weeks start on Monday.
+  function summaryRange(period, anchor) {
+    const d = new Date(anchor + 'T00:00:00');
+    if (period === 'day') return { from: anchor, to: anchor, title: anchor };
+    if (period === 'week') {
+      const start = new Date(d);
+      start.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      const end = new Date(start);
+      end.setDate(start.getDate() + 6);
+      return { from: fmtDate(start), to: fmtDate(end), title: 'week ' + fmtDate(start) + ' to ' + fmtDate(end) };
+    }
+    if (period === 'month') {
+      const start = new Date(d.getFullYear(), d.getMonth(), 1);
+      const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+      return { from: fmtDate(start), to: fmtDate(end), title: 'month ' + d.getFullYear() + '-' + pad2(d.getMonth() + 1) };
+    }
+    const y = d.getFullYear();
+    return { from: y + '-01-01', to: y + '-12-31', title: 'year ' + y };
+  }
+
+  function groupBy(rows, keyFn) {
+    const groups = {};
+    rows.forEach(r => { const k = keyFn(r); (groups[k] = groups[k] || []).push(r); });
+    return groups;
+  }
+
+  function totalsOf(rows) {
+    const t = { records: rows.length, deaths: 0, eggs: 0, feed: 0, water: 0, am: [], pm: [] };
+    rows.forEach(r => {
+      t.deaths += Number(r.deaths || 0);
+      t.eggs += Number(r.eggs || 0);
+      t.feed += Number(r.feed_kg || 0);
+      t.water += Number(r.water_l || 0);
+      if (r.temp_am_c != null) t.am.push(Number(r.temp_am_c));
+      if (r.temp_pm_c != null) t.pm.push(Number(r.temp_pm_c));
+    });
+    return t;
+  }
+
+  const avgOf = (xs) => xs.length ? round2(xs.reduce((s, x) => s + x, 0) / xs.length) : '—';
+  const metricCells = (t) => [t.records, t.deaths, t.eggs, round2(t.feed), round2(t.water), avgOf(t.am), avgOf(t.pm)];
+
+  async function loadFarmSummary() {
+    const out = $('#sumOut');
+    out.innerHTML = '';
+    if (!navigator.onLine) { out.textContent = 'Offline. The summary needs an internet connection.'; return; }
+    const period = $('#sumPeriod').value;
+    const range = summaryRange(period, $('#sumDate').value || todayISO());
+    const { data, error } = await client.from('v_daily_summary').select('*')
+      .gte('record_date', range.from).lte('record_date', range.to).order('record_date');
+    if (error) { out.textContent = friendly(error); return; }
+    if (!data.length) { out.textContent = 'No records for this ' + period + ' (' + range.title + ').'; return; }
+
+    const title = document.createElement('h2');
+    title.textContent = 'Farm total for the ' + range.title;
+    out.appendChild(title);
+    out.appendChild(simpleTable(METRIC_HEADERS, [metricCells(totalsOf(data))], ''));
+
+    out.appendChild(sectionTitle('By coop'));
+    const byCoop = groupBy(data, r => r.coop);
+    out.appendChild(simpleTable(['Coop', ...METRIC_HEADERS],
+      Object.keys(byCoop).sort().map(k => [k, ...metricCells(totalsOf(byCoop[k]))]), ''));
+
+    if (period !== 'day') {
+      const isYear = period === 'year';
+      out.appendChild(sectionTitle(isYear ? 'By month' : 'By day'));
+      const byPeriod = groupBy(data, r => isYear ? r.record_date.slice(0, 7) : r.record_date);
+      out.appendChild(simpleTable([isYear ? 'Month' : 'Day', ...METRIC_HEADERS],
+        Object.keys(byPeriod).sort().map(k => [k, ...metricCells(totalsOf(byPeriod[k]))]), ''));
+    }
+  }
+
+  ['#sumPeriod', '#sumDate'].forEach(sel => $(sel).addEventListener('change', loadFarmSummary));
+  $('#sumDate').value = todayISO();
 
   // ---------- Corrections (managers and admins) ----------
   const EGG_FIELDS = ['total_eggs', 'full_crates', 'loose_eggs', 'cracked', 'dirty', 'small', 'rejects'];
@@ -2304,6 +2397,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       $$('nav.tabs button').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
       $$('[data-panel]').forEach(p => show(p, p.dataset.panel === tab));
       if (tab === 'today') loadSummary();
+      if (tab === 'summary') loadFarmSummary();
     });
   });
 
