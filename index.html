@@ -84,6 +84,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="today" aria-selected="false">Today</button>
     <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
     <button role="tab" data-tab="report" aria-selected="false" data-manager-only class="hidden">Monthly report</button>
+    <button role="tab" data-tab="count" aria-selected="false">Stock count</button>
+    <button role="tab" data-tab="broilers" aria-selected="false">Broilers</button>
     <button role="tab" data-tab="feed" aria-selected="false" data-manager-only class="hidden">Feed store</button>
     <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
@@ -265,6 +267,121 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <div class="actions"><button class="btn" type="submit">Save count</button></div>
       <div class="msg" id="feedCountMsg"></div>
     </form>
+
+    <h2 style="margin-top:20px">Waste and loss log</h2>
+    <p class="muted">Every recorded loss, newest first, with who recorded it. Corrections are kept in the History tab.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Item</th><th>Kg</th><th>Reason</th><th>Notes</th><th>Recorded by</th></tr></thead>
+        <tbody id="wasteLogBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Feed reports</h2>
+    <p class="muted">Opening and closing stock, bought, mixed and used for the week, month or year you choose. The change column compares use with the previous period, to show how usage moves. Export gives the same figures as a spreadsheet file.</p>
+    <div class="grid">
+      <label>Period<select id="frPeriod">
+        <option value="week">Week (Monday to Sunday)</option>
+        <option value="month">Month</option>
+        <option value="year">Year</option>
+      </select></label>
+      <label>Any date in the period<input type="date" id="frDate"></label>
+    </div>
+    <div class="actions">
+      <button class="btn" type="button" id="frShow">Show report</button>
+      <button class="btn secondary" type="button" id="frExport">Export CSV</button>
+    </div>
+    <div class="msg" id="frMsg"></div>
+    <div id="frOut"></div>
+
+    <h2 style="margin-top:20px">Own mill: ingredients and concentrate</h2>
+    <p class="muted">Stock is what was bought less what has been mixed. Average cost per kg uses purchases that have a total cost.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Ingredient</th><th>Bought (kg)</th><th>Used in mixing (kg)</th><th>Wasted (kg)</th><th>In stock (kg)</th><th>Average cost per kg</th></tr></thead>
+        <tbody id="ingStockBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Stock check: counts against expected</h2>
+    <p class="muted">Expected = last count, plus purchases, less ingredients mixed since. A difference beyond 5 kg or 2% of the previous count is flagged. Counts that are more than 7 days old are marked due.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Ingredient</th><th>Last counted</th><th>Counted (kg)</th><th>Expected now (kg)</th><th>Difference at last count (kg)</th><th>Status</th></tr></thead>
+        <tbody id="countCheckBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Record an ingredient or concentrate purchase</h2>
+    <form id="ingBuyForm">
+      <div class="grid">
+        <label>Date bought<input type="date" name="purchased_on" required></label>
+        <label>Ingredient<select name="ingredient_id" class="ingredientSelect" required></select></label>
+        <label>Kg<input type="number" min="0.01" step="0.01" name="kg" required inputmode="decimal"></label>
+        <label>Total cost (GH₵, optional)<input type="number" min="0" step="0.01" name="total_cost" inputmode="decimal"></label>
+        <label>Supplier<input type="text" name="supplier"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save purchase</button></div>
+      <div class="msg" id="ingBuyMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Add an ingredient</h2>
+    <form id="ingredientForm">
+      <div class="grid">
+        <label>Ingredient name<input type="text" name="name" required placeholder="Maize, soya, premix ..."></label>
+      </div>
+      <div class="actions"><button class="btn secondary" type="submit">Add ingredient</button></div>
+      <div class="msg" id="ingredientMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Recipes</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Recipe</th><th>Makes</th><th>Ingredients</th></tr></thead>
+        <tbody id="recipeBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Add a recipe</h2>
+    <p class="muted">The percentages must add up to exactly 100.</p>
+    <form id="recipeForm">
+      <div class="grid">
+        <label>Recipe name<input type="text" name="name" required placeholder="Layer mash, June 2027"></label>
+        <label>Makes feed type<select name="feed_type" class="feedSelect" required></select></label>
+      </div>
+      <div id="recipeLines"></div>
+      <div class="actions"><button class="btn secondary" type="button" id="recipeAddLine">Add an ingredient line</button></div>
+      <p class="muted">Total: <span id="recipeTotal">0</span>% (must be 100)</p>
+      <div class="actions"><button class="btn" type="submit">Save recipe</button></div>
+      <div class="msg" id="recipeMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Mix a batch</h2>
+    <p class="muted">Mixing takes the ingredients out of stock and adds the finished feed to the feed type's stock. A batch is blocked if any ingredient is short.</p>
+    <form id="mixForm">
+      <div class="grid">
+        <label>Date mixed<input type="date" name="mixed_on" required></label>
+        <label>Recipe<select name="recipe_id" class="recipeSelect" id="mixRecipe" required></select></label>
+        <label>Batch size (kg)<input type="number" min="1" step="0.01" name="kg" id="mixKg" required inputmode="decimal"></label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ingredient</th><th>Needed (kg)</th><th>In stock (kg)</th><th>Cost</th></tr></thead>
+          <tbody id="mixPreview"></tbody>
+        </table>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Mix this batch</button></div>
+      <div class="msg" id="mixMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Recent batches</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Recipe</th><th>Feed type</th><th>Kg</th><th>Cost per kg</th></tr></thead>
+        <tbody id="batchBody"></tbody>
+      </table>
+    </div>
 
     <h2 style="margin-top:20px">Recent purchases</h2>
     <div class="table-wrap">
@@ -636,6 +753,122 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
 
   <!-- Accounts and mobile money reconciliation -->
+  <!-- Broiler weights and feed conversion. Every staff member records weighings. -->
+  <section class="card hidden" data-panel="broilers">
+    <h2>Broiler weights and feed conversion</h2>
+    <p class="muted">Weigh a sample of birds at least once a week. Enter how many birds you weighed and their total weight. Feed conversion is the feed used divided by the live weight gained. Chicks are taken to weigh 42 g when they arrive.</p>
+    <form id="weighForm">
+      <div class="grid">
+        <label>Date weighed<input type="date" name="weighed_on" required></label>
+        <label>Flock<select name="flock_id" id="weighFlock" required></select></label>
+        <label>Birds weighed<input type="number" min="1" step="1" name="birds_sampled" required inputmode="numeric"></label>
+        <label>Total weight of the birds weighed (kg)<input type="number" min="0.001" step="0.001" name="sample_kg" required inputmode="decimal"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save weighing</button></div>
+      <div class="msg" id="weighMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Flock settings</h2>
+    <p class="muted">Day-old chick weight is set for each flock. The default is 42 g. Use the weight on your hatchery's paperwork.</p>
+    <form id="chickForm">
+      <div class="grid">
+        <label>Flock<select name="flock_id" class="broilerFlockSelect" required></select></label>
+        <label>Day-old chick weight (kg)<input type="number" min="0.001" step="0.0001" name="chick_weight_kg" required inputmode="decimal"></label>
+      </div>
+      <div class="actions"><button class="btn secondary" type="submit">Save chick weight</button></div>
+      <div class="msg" id="chickMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Birds removed from a flock</h2>
+    <p class="muted">Record birds sold, culled or transferred out. Deaths are recorded on the Mortality tab.</p>
+    <form id="removalForm">
+      <div class="grid">
+        <label>Date<input type="date" name="removed_on" required></label>
+        <label>Flock<select name="flock_id" class="broilerFlockSelect" required></select></label>
+        <label>Birds<input type="number" min="1" step="1" name="birds" required inputmode="numeric"></label>
+        <label>Reason<select name="reason" required>
+          <option value="Sold">Sold</option>
+          <option value="Culled">Culled</option>
+          <option value="Transferred">Transferred</option>
+          <option value="Other">Other</option>
+        </select></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save removal</button></div>
+      <div class="msg" id="removalMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Recent removals</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Flock</th><th>Birds</th><th>Reason</th><th>Notes</th></tr></thead>
+        <tbody id="removalBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Weighings by flock</h2>
+    <div class="msg" id="weighListMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Flock</th><th>Birds weighed</th><th>Average weight (g)</th><th>Birds alive (est.)</th><th>Feed to date (kg)</th><th>Live weight gained (kg)</th><th>Feed conversion</th></tr></thead>
+        <tbody id="weighBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Weekly ingredient stock count: every staff member records counts.
+       The expected figure is not shown here, so the count is what is actually there. -->
+  <section class="card hidden" data-panel="count">
+    <h2>Ingredient stock count</h2>
+    <p class="muted">Count what is actually in the store and enter the kg. Every ingredient needs counting at least once a week.</p>
+    <form id="countForm">
+      <div class="grid">
+        <label>Date counted<input type="date" name="counted_on" required></label>
+        <label>Ingredient<select name="ingredient_id" id="countIngredient" required></select></label>
+        <label>Kg counted<input type="number" min="0" step="0.01" name="kg_counted" required inputmode="decimal"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save count</button></div>
+      <div class="msg" id="countMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Record waste or loss</h2>
+    <p class="muted">Record anything thrown away, spilt, spoiled, expired or missing, with the reason. Recorded losses reduce the stock figures.</p>
+    <form id="wasteForm">
+      <div class="grid">
+        <label>Date<input type="date" name="wasted_on" required></label>
+        <label>Item<select name="item" id="wasteItem" required></select></label>
+        <label>Kg lost<input type="number" min="0.01" step="0.01" name="kg" required inputmode="decimal"></label>
+        <label>Reason<select name="reason" required>
+          <option value="Spoilage or mould">Spoilage or mould</option>
+          <option value="Spillage">Spillage</option>
+          <option value="Pest or rodent damage">Pest or rodent damage</option>
+          <option value="Expired">Expired</option>
+          <option value="Quality rejected">Quality rejected</option>
+          <option value="Theft suspected">Theft suspected</option>
+          <option value="Other">Other</option>
+        </select></label>
+        <label class="full">Notes<input type="text" name="notes" placeholder="What happened, and where"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save loss</button></div>
+      <div class="msg" id="wasteMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Recent losses</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Item</th><th>Kg</th><th>Reason</th></tr></thead>
+        <tbody id="wasteRecentBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Counted in the last 7 days</h2>
+    <p id="countDoneList" class="muted"></p>
+    <h2 style="margin-top:20px">Still to count this week</h2>
+    <p id="countDueList" class="muted"></p>
+  </section>
+
   <!-- Monthly report: production for managers; sales and costs for finance roles -->
   <section class="card hidden" data-panel="report" data-manager-only>
     <h2>Monthly report</h2>
@@ -3195,7 +3428,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     }
 
     const today = todayISO();
-    const first = [...buys.data.map(b => b.purchased_on), ...counts.data.map(c => c.counted_on)].sort()[0] || today;
+    const batches = await fetchAll(() => client.from('feed_batches').select('mixed_on, feed_type, kg').order('mixed_on'));
+    const feedWaste = await fetchAll(() => client.from('feed_waste').select('wasted_on, feed_type, kg').eq('item_type', 'feed'));
+    const first = [...buys.data.map(b => b.purchased_on), ...counts.data.map(c => c.counted_on),
+      ...batches.map(b => b.mixed_on)].sort()[0] || today;
     const uses = await fetchAll(() => client.from('daily_checks')
       .select('record_date, feed_type, feed_kg').gte('record_date', first).order('record_date'));
 
@@ -3205,8 +3441,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const boughtBetween = (type, from, to) => buys.data
       .filter(b => b.feed_type === type && b.purchased_on > from && b.purchased_on <= to)
       .reduce((s, b) => s + Number(b.bags) * Number(b.kg_per_bag), 0);
+    const madeBetween = (type, from, to) => batches
+      .filter(b => b.feed_type === type && b.mixed_on > from && b.mixed_on <= to)
+      .reduce((s, b) => s + Number(b.kg), 0);
+    const wastedBetween = (type, from, to) => feedWaste
+      .filter(w => w.feed_type === type && w.wasted_on > from && w.wasted_on <= to)
+      .reduce((s, w) => s + Number(w.kg), 0);
     const stockBetween = (type, baseDate, baseKg, asOf) =>
-      baseKg + boughtBetween(type, baseDate, asOf) - usedBetween(type, baseDate, asOf);
+      baseKg + boughtBetween(type, baseDate, asOf) + madeBetween(type, baseDate, asOf)
+        - usedBetween(type, baseDate, asOf) - wastedBetween(type, baseDate, asOf);
 
     FEED_TYPES.forEach(type => {
       const last = counts.data.find(c => c.feed_type === type && c.counted_on <= today);
@@ -3251,7 +3494,546 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       tr.appendChild(cell(said === null ? '—' : round2(Number(c.kg_counted) - said)));
       countBody.appendChild(tr);
     });
+
+    await loadMill();
   }
+
+  // ---------- Own mill: ingredients, recipes and batches ----------
+  let millRecipes = [];      // active recipes with their lines
+  let millStock = {};        // ingredient_id -> { stock_kg, avg_cost_per_kg }
+
+  async function loadMill() {
+    const msg = $('#ingredientMsg');
+    const [ing, stock, recipes, batches] = await Promise.all([
+      client.from('feed_ingredients').select('id, name').eq('active', true).order('name'),
+      client.from('v_ingredient_stock').select('ingredient_id, name, bought_kg, used_kg, waste_kg, stock_kg, avg_cost_per_kg').order('name'),
+      client.from('feed_recipes').select('id, name, feed_type, feed_recipe_lines(ingredient_id, percent, feed_ingredients(name))')
+        .eq('active', true).order('name'),
+      client.from('feed_batches').select('mixed_on, feed_type, kg, feed_recipes(name), feed_batch_lines(kg, unit_cost)')
+        .order('mixed_on', { ascending: false }).limit(30)
+    ]);
+    const err = ing.error || stock.error || recipes.error || batches.error;
+    if (err) { flash(msg, friendly(err), false); return; }
+
+    millRecipes = recipes.data;
+    millStock = {};
+    stock.data.forEach(s => { millStock[s.ingredient_id] = s; });
+
+    $$('.ingredientSelect').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option('Select ingredient', ''));
+      ing.data.forEach(i => sel.add(new Option(i.name, i.id)));
+      sel.value = keep;
+    });
+    $$('.recipeSelect').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option('Select recipe', ''));
+      millRecipes.forEach(r => sel.add(new Option(r.name + ' (' + r.feed_type + ')', r.id)));
+      sel.value = keep;
+    });
+
+    const stockBody = $('#ingStockBody');
+    stockBody.innerHTML = '';
+    if (!stock.data.length) emptyRow(stockBody, 6, 'No ingredients yet. Add them below.');
+    stock.data.forEach(s => {
+      const tr = document.createElement('tr');
+      [s.name, round2(Number(s.bought_kg)), round2(Number(s.used_kg)), round2(Number(s.waste_kg || 0)), round2(Number(s.stock_kg)),
+        s.avg_cost_per_kg === null ? '—' : money(round2(Number(s.avg_cost_per_kg)))]
+        .forEach(v => tr.appendChild(cell(v)));
+      stockBody.appendChild(tr);
+    });
+
+    const recipeBody = $('#recipeBody');
+    recipeBody.innerHTML = '';
+    if (!millRecipes.length) emptyRow(recipeBody, 3, 'No recipes yet.');
+    millRecipes.forEach(r => {
+      const tr = document.createElement('tr');
+      const parts = (r.feed_recipe_lines || []).map(l => (l.feed_ingredients ? l.feed_ingredients.name : '?') + ' ' + l.percent + '%');
+      [r.name, r.feed_type, parts.join(', ')].forEach(v => tr.appendChild(cell(v)));
+      recipeBody.appendChild(tr);
+    });
+
+    const batchBody = $('#batchBody');
+    batchBody.innerHTML = '';
+    if (!batches.data.length) emptyRow(batchBody, 5, 'No batches mixed yet.');
+    batches.data.forEach(b => {
+      const lines = b.feed_batch_lines || [];
+      const cost = lines.reduce((s, l) => s + Number(l.kg) * Number(l.unit_cost), 0);
+      const tr = document.createElement('tr');
+      [b.mixed_on, b.feed_recipes ? b.feed_recipes.name : '', b.feed_type, round2(Number(b.kg)),
+        Number(b.kg) > 0 ? money(round2(cost / Number(b.kg))) : '—']
+        .forEach(v => tr.appendChild(cell(v)));
+      batchBody.appendChild(tr);
+    });
+    updateMixPreview();
+    await loadCountCheck();
+    await loadWasteLog();
+  }
+
+  function addRecipeLine() {
+    const row = document.createElement('div');
+    row.className = 'grid recipe-line';
+    const sel = document.createElement('select');
+    sel.className = 'lineIngredient';
+    sel.add(new Option('Select ingredient', ''));
+    Object.values(millStock).forEach(s => sel.add(new Option(s.name, s.ingredient_id)));
+    const pct = document.createElement('input');
+    pct.type = 'number'; pct.min = '0.001'; pct.max = '100'; pct.step = '0.001';
+    pct.className = 'linePercent'; pct.placeholder = 'Percent'; pct.inputMode = 'decimal';
+    pct.addEventListener('input', updateRecipeTotal);
+    const remove = button('Remove', () => { row.remove(); updateRecipeTotal(); });
+    [sel, pct, remove].forEach(el => { const l = document.createElement('label'); l.appendChild(el); row.appendChild(l); });
+    $('#recipeLines').appendChild(row);
+    updateRecipeTotal();
+  }
+
+  function updateRecipeTotal() {
+    const total = $$('#recipeLines .linePercent').reduce((s, el) => s + Number(el.value || 0), 0);
+    $('#recipeTotal').textContent = round2(total);
+  }
+
+  function updateMixPreview() {
+    const body = $('#mixPreview');
+    body.innerHTML = '';
+    const recipe = millRecipes.find(r => r.id === $('#mixRecipe').value);
+    const kg = Number($('#mixKg').value || 0);
+    if (!recipe || !(kg > 0)) return;
+    (recipe.feed_recipe_lines || []).forEach(l => {
+      const need = round2(kg * Number(l.percent) / 100);
+      const s = millStock[l.ingredient_id] || { stock_kg: 0, avg_cost_per_kg: null };
+      const short = need > Number(s.stock_kg);
+      const tr = document.createElement('tr');
+      const costText = s.avg_cost_per_kg === null ? '—' : money(round2(need * Number(s.avg_cost_per_kg)));
+      [l.feed_ingredients ? l.feed_ingredients.name : '?', need, round2(Number(s.stock_kg)), short ? costText + ' (short)' : costText]
+        .forEach(v => tr.appendChild(cell(v)));
+      if (short) tr.style.color = 'var(--danger, #b00020)';
+      body.appendChild(tr);
+    });
+  }
+
+  // ---------- Waste and loss ----------
+  // Item values are "ing:<ingredient id>" or "feed:<feed type>".
+  function fillWasteItems(ingredients) {
+    const sel = $('#wasteItem');
+    const keep = sel.value;
+    sel.innerHTML = '';
+    sel.add(new Option('Select item', ''));
+    const gi = document.createElement('optgroup');
+    gi.label = 'Ingredients and concentrate';
+    ingredients.forEach(i => gi.appendChild(new Option(i.name, 'ing:' + i.id)));
+    const gf = document.createElement('optgroup');
+    gf.label = 'Finished feed';
+    FEED_TYPES.forEach(t => gf.appendChild(new Option(t, 'feed:' + t)));
+    sel.appendChild(gi);
+    sel.appendChild(gf);
+    sel.value = keep;
+  }
+
+  const wasteItemName = (w) => w.item_type === 'ingredient'
+    ? (w.feed_ingredients ? w.feed_ingredients.name : '')
+    : (w.feed_type || '');
+
+  async function loadWasteRecent() {
+    const body = $('#wasteRecentBody');
+    body.innerHTML = '';
+    const { data, error } = await client.from('feed_waste')
+      .select('wasted_on, item_type, feed_type, kg, reason, feed_ingredients(name)')
+      .order('wasted_on', { ascending: false }).order('entered_at', { ascending: false }).limit(10);
+    if (error) { emptyRow(body, 4, friendly(error)); return; }
+    if (!data.length) { emptyRow(body, 4, 'No losses recorded.'); return; }
+    data.forEach(w => {
+      const tr = document.createElement('tr');
+      [w.wasted_on, wasteItemName(w), round2(Number(w.kg)), w.reason].forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  async function loadWasteLog() {
+    const body = $('#wasteLogBody');
+    if (!body) return;
+    body.innerHTML = '';
+    const { data, error } = await client.from('feed_waste')
+      .select('wasted_on, item_type, feed_type, kg, reason, notes, feed_ingredients(name), profiles(full_name)')
+      .order('wasted_on', { ascending: false }).order('entered_at', { ascending: false }).limit(200);
+    if (error) { emptyRow(body, 6, friendly(error)); return; }
+    if (!data.length) { emptyRow(body, 6, 'No losses recorded.'); return; }
+    data.forEach(w => {
+      const tr = document.createElement('tr');
+      [w.wasted_on, wasteItemName(w), round2(Number(w.kg)), w.reason, w.notes || '',
+        w.profiles ? w.profiles.full_name : ''].forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#wasteForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#wasteMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording losses needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    if (!v.item) { flash(msg, 'Choose the item.', false); return; }
+    const idx = v.item.indexOf(':');
+    const kind = v.item.slice(0, idx);
+    const id = v.item.slice(idx + 1);
+    const { error } = await client.from('feed_waste').insert({
+      wasted_on: v.wasted_on,
+      item_type: kind === 'ing' ? 'ingredient' : 'feed',
+      ingredient_id: kind === 'ing' ? id : null,
+      feed_type: kind === 'feed' ? id : null,
+      kg: Number(v.kg),
+      reason: v.reason,
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    $('input[name="kg"]', form).value = '';
+    $('input[name="notes"]', form).value = '';
+    flash(msg, 'Loss recorded.', true);
+    await loadWasteRecent();
+  });
+
+  // ---------- Feed reports: weekly, monthly, yearly, with export ----------
+  let feedReportRows = null;   // rows of the last report shown, for export
+  let feedReportMeta = null;   // { period, from, to }
+
+  async function loadFeedReport() {
+    const period = $('#frPeriod').value || 'month';
+    const anchor = $('#frDate').value || todayISO();
+    const out = $('#frOut');
+    const msg = $('#frMsg');
+    out.innerHTML = '';
+    msg.className = 'msg';
+    if (!navigator.onLine) { flash(msg, 'Feed reports need an internet connection.', false); return; }
+
+    const range = summaryRange(period, anchor);
+    const prev = summaryRange(period, shiftDate(range.from, -1));
+
+    try {
+      const [purch, batches, uses, counts, ingBuys, batchLines, ingCounts, ingNames, wastes] = await Promise.all([
+        fetchAll(() => client.from('feed_purchases').select('purchased_on, feed_type, bags, kg_per_bag')),
+        fetchAll(() => client.from('feed_batches').select('mixed_on, feed_type, kg')),
+        fetchAll(() => client.from('daily_checks').select('record_date, feed_type, feed_kg')),
+        fetchAll(() => client.from('feed_counts').select('counted_on, feed_type, kg_counted')),
+        fetchAll(() => client.from('ingredient_purchases').select('purchased_on, ingredient_id, kg')),
+        fetchAll(() => client.from('feed_batch_lines').select('ingredient_id, kg, feed_batches(mixed_on)')),
+        fetchAll(() => client.from('ingredient_counts').select('counted_on, ingredient_id, kg_counted')),
+        client.from('feed_ingredients').select('id, name').order('name'),
+        fetchAll(() => client.from('feed_waste').select('wasted_on, item_type, ingredient_id, feed_type, kg'))
+      ]);
+      if (ingNames.error) throw ingNames.error;
+
+      // Movements as { date, kg, kind }. Kinds: bought, mixed (finished feed), used.
+      const finEv = {}, finCnt = {};
+      FEED_TYPES.forEach(t => { finEv[t] = []; finCnt[t] = []; });
+      purch.forEach(p => {
+        const t = FEED_TYPES.find(x => normFeed(x) === normFeed(p.feed_type));
+        if (t) finEv[t].push({ date: p.purchased_on, kg: Number(p.bags) * Number(p.kg_per_bag), kind: 'bought' });
+      });
+      batches.forEach(b => {
+        const t = FEED_TYPES.find(x => normFeed(x) === normFeed(b.feed_type));
+        if (t) finEv[t].push({ date: b.mixed_on, kg: Number(b.kg), kind: 'mixed' });
+      });
+      uses.forEach(u => {
+        const t = FEED_TYPES.find(x => normFeed(x) === normFeed(u.feed_type));
+        if (t && u.feed_kg !== null) finEv[t].push({ date: u.record_date, kg: Number(u.feed_kg), kind: 'used' });
+      });
+      counts.forEach(c => {
+        const t = FEED_TYPES.find(x => normFeed(x) === normFeed(c.feed_type));
+        if (t) finCnt[t].push({ date: c.counted_on, kg: Number(c.kg_counted) });
+      });
+
+      const ingEv = {}, ingCnt = {};
+      ingNames.data.forEach(i => { ingEv[i.id] = []; ingCnt[i.id] = []; });
+      ingBuys.forEach(p => { if (ingEv[p.ingredient_id]) ingEv[p.ingredient_id].push({ date: p.purchased_on, kg: Number(p.kg), kind: 'bought' }); });
+      batchLines.forEach(l => {
+        if (l.feed_batches && ingEv[l.ingredient_id]) ingEv[l.ingredient_id].push({ date: l.feed_batches.mixed_on, kg: Number(l.kg), kind: 'used' });
+      });
+      ingCounts.forEach(c => { if (ingCnt[c.ingredient_id]) ingCnt[c.ingredient_id].push({ date: c.counted_on, kg: Number(c.kg_counted) }); });
+      wastes.forEach(w => {
+        if (w.item_type === 'feed') {
+          const t = FEED_TYPES.find(x => normFeed(x) === normFeed(w.feed_type));
+          if (t) finEv[t].push({ date: w.wasted_on, kg: Number(w.kg), kind: 'waste' });
+        } else if (ingEv[w.ingredient_id]) {
+          ingEv[w.ingredient_id].push({ date: w.wasted_on, kg: Number(w.kg), kind: 'waste' });
+        }
+      });
+
+      const days = (r) => Math.round((new Date(r.to + 'T00:00:00') - new Date(r.from + 'T00:00:00')) / 86400000) + 1;
+      const sumKind = (ev, kind, from, to) => ev.filter(e => e.kind === kind && e.date >= from && e.date <= to)
+        .reduce((s, e) => s + e.kg, 0);
+      // Stock on a date: the last count on or before it, plus movements after that count.
+      const stockOn = (ev, cnt, date) => {
+        const c = cnt.filter(x => x.date <= date).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+        const baseDate = c ? c.date : '0000-00-00';
+        const base = c ? c.kg : 0;
+        return base + ev.filter(e => e.date > baseDate && e.date <= date)
+          .reduce((s, e) => s + (e.kind === 'used' || e.kind === 'waste' ? -e.kg : e.kg), 0);
+      };
+      const rowFor = (ev, cnt) => {
+        const opening = stockOn(ev, cnt, shiftDate(range.from, -1));
+        const closing = stockOn(ev, cnt, range.to);
+        const bought = sumKind(ev, 'bought', range.from, range.to);
+        const mixed = sumKind(ev, 'mixed', range.from, range.to);
+        const used = sumKind(ev, 'used', range.from, range.to);
+        const wasted = sumKind(ev, 'waste', range.from, range.to);
+        const prevUsed = sumKind(ev, 'used', prev.from, prev.to);
+        return {
+          opening: round2(opening), bought: round2(bought), mixed: round2(mixed), used: round2(used),
+          wasted: round2(wasted), closing: round2(closing),
+          adjust: round2(closing - (opening + bought + mixed - used - wasted)),
+          perDay: round2(used / days(range)),
+          change: prevUsed > 0 ? round1((used - prevUsed) / prevUsed * 100) : null
+        };
+      };
+      const changeText = (c) => c === null ? '—' : (c > 0 ? '+' : '') + c + '%';
+
+      const exportRows = [];
+      const finRows = FEED_TYPES.map(t => {
+        const r = rowFor(finEv[t], finCnt[t]);
+        exportRows.push(['Finished feed', t, r.opening, r.bought, r.mixed, r.used, r.wasted, r.closing, r.adjust, r.perDay, r.change === null ? '' : r.change]);
+        return { cells: [t, r.opening, r.bought, r.mixed, r.used, r.wasted, r.closing, r.adjust, r.perDay, changeText(r.change)] };
+      });
+      const sum = (k) => finRows.reduce((s, row) => s + row.cells[{ opening: 1, bought: 2, mixed: 3, used: 4, wasted: 5, closing: 6, adjust: 7, perDay: 8 }[k]], 0);
+      finRows.push({ bold: true, cells: ['All feed', round2(sum('opening')), round2(sum('bought')), round2(sum('mixed')),
+        round2(sum('used')), round2(sum('wasted')), round2(sum('closing')), round2(sum('adjust')), round2(sum('perDay')), ''] });
+      out.appendChild(reportTable('Finished feed: ' + range.title,
+        ['Feed type', 'Opening (kg)', 'Bought (kg)', 'Mixed (kg)', 'Used (kg)', 'Wasted (kg)', 'Closing (kg)', 'Count adjustment (kg)', 'Used per day (kg)', 'Change vs previous period'],
+        finRows));
+
+      const ingRows = ingNames.data.map(i => {
+        const r = rowFor(ingEv[i.id], ingCnt[i.id]);
+        exportRows.push(['Ingredient', i.name, r.opening, r.bought, '', r.used, r.wasted, r.closing, r.adjust, r.perDay, r.change === null ? '' : r.change]);
+        return { cells: [i.name, r.opening, r.bought, r.used, r.wasted, r.closing, r.adjust, r.perDay, changeText(r.change)] };
+      });
+      if (ingRows.length) {
+        out.appendChild(reportTable('Ingredients: ' + range.title,
+          ['Ingredient', 'Opening (kg)', 'Bought (kg)', 'Used in mixing (kg)', 'Wasted (kg)', 'Closing (kg)', 'Count adjustment (kg)', 'Used per day (kg)', 'Change vs previous period'],
+          ingRows));
+      }
+
+      const note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = 'Compared with ' + prev.title + '. Count adjustment is the difference found at a physical count inside the period. It should be zero if all movements were recorded.';
+      out.appendChild(note);
+
+      feedReportRows = exportRows;
+      feedReportMeta = { period, from: range.from, to: range.to };
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  $('#frShow').addEventListener('click', loadFeedReport);
+  $('#frExport').addEventListener('click', () => {
+    const msg = $('#frMsg');
+    if (!feedReportRows) { flash(msg, 'Show the report first, then export it.', false); return; }
+    const headers = ['Section', 'Item', 'Opening kg', 'Bought kg', 'Mixed kg', 'Used kg', 'Wasted kg', 'Closing kg',
+      'Count adjustment kg', 'Used per day kg', 'Change vs previous period %'];
+    downloadCsv('feed-report-' + feedReportMeta.period + '-' + feedReportMeta.from + '.csv', headers, feedReportRows);
+  });
+  $('#frDate').value = todayISO();
+  $('#frPeriod').value = 'month';
+
+  // ---------- Ingredient stock counts ----------
+  const COUNT_TOL_KG = 5;      // kg. A difference above this is flagged.
+  const COUNT_TOL_PCT = 2;     // % of the previous count. Whichever is larger applies.
+  const COUNT_DUE_DAYS = 7;
+
+  // For each ingredient: the last count, what was expected at that count, and the difference.
+  async function computeCountCheck() {
+    const today = todayISO();
+    const [ing, counts, buys, lines, waste] = await Promise.all([
+      client.from('feed_ingredients').select('id, name').eq('active', true).order('name'),
+      fetchAll(() => client.from('ingredient_counts').select('counted_on, ingredient_id, kg_counted, entered_at')
+        .order('counted_on', { ascending: false })),
+      fetchAll(() => client.from('ingredient_purchases').select('purchased_on, ingredient_id, kg')),
+      fetchAll(() => client.from('feed_batch_lines').select('ingredient_id, kg, feed_batches(mixed_on)')),
+      fetchAll(() => client.from('feed_waste').select('wasted_on, ingredient_id, kg').eq('item_type', 'ingredient'))
+    ]);
+    if (ing.error) throw ing.error;
+
+    return ing.data.map(i => {
+      const mine = counts.filter(c => c.ingredient_id === i.id)
+        .sort((a, b) => (a.counted_on < b.counted_on ? 1 : a.counted_on > b.counted_on ? -1 : (a.entered_at < b.entered_at ? 1 : -1)));
+      const last = mine[0] || null;
+      const prev = last ? mine.find(c => c.counted_on < last.counted_on) || null : null;
+
+      const boughtBetween = (from, to) => buys
+        .filter(b => b.ingredient_id === i.id && b.purchased_on > from && b.purchased_on <= to)
+        .reduce((s, b) => s + Number(b.kg), 0);
+      const wasteBetween = (from, to) => waste
+        .filter(w => w.ingredient_id === i.id && w.wasted_on > from && w.wasted_on <= to)
+        .reduce((s, w) => s + Number(w.kg), 0);
+      const usedBetween = (from, to) => lines
+        .filter(l => l.ingredient_id === i.id && l.feed_batches && l.feed_batches.mixed_on > from && l.feed_batches.mixed_on <= to)
+        .reduce((s, l) => s + Number(l.kg), 0);
+
+      let lastVar = null;
+      if (last && prev) {
+        const expectedAtLast = Number(prev.kg_counted) + boughtBetween(prev.counted_on, last.counted_on)
+          - usedBetween(prev.counted_on, last.counted_on) - wasteBetween(prev.counted_on, last.counted_on);
+        lastVar = round2(Number(last.kg_counted) - expectedAtLast);
+      }
+      const expectedNow = last
+        ? round2(Number(last.kg_counted) + boughtBetween(last.counted_on, today)
+            - usedBetween(last.counted_on, today) - wasteBetween(last.counted_on, today))
+        : null;
+      const tol = prev ? Math.max(COUNT_TOL_KG, Number(prev.kg_counted) * COUNT_TOL_PCT / 100) : COUNT_TOL_KG;
+      const flagged = lastVar !== null && Math.abs(lastVar) > tol;
+      const daysSince = last ? (new Date(today + 'T00:00:00') - new Date(last.counted_on + 'T00:00:00')) / 86400000 : null;
+
+      let status;
+      if (!last) status = 'Never counted';
+      else if (flagged) status = lastVar < 0 ? 'Short at last count: investigate' : 'Over at last count: check the records';
+      else if (daysSince >= COUNT_DUE_DAYS) status = 'Count due';
+      else status = 'OK';
+
+      return { id: i.id, name: i.name, last, lastVar, expectedNow, flagged, status };
+    });
+  }
+
+  async function loadCountCheck() {
+    const body = $('#countCheckBody');
+    if (!body) return;
+    body.innerHTML = '';
+    let rows;
+    try { rows = await computeCountCheck(); } catch (e) { emptyRow(body, 6, friendly(e)); return; }
+    if (!rows.length) { emptyRow(body, 6, 'No ingredients yet.'); return; }
+    rows.forEach(r => {
+      const tr = document.createElement('tr');
+      [r.name,
+        r.last ? r.last.counted_on : '—',
+        r.last ? round2(Number(r.last.kg_counted)) : '—',
+        r.expectedNow === null ? '—' : r.expectedNow,
+        r.lastVar === null ? '—' : r.lastVar,
+        r.status].forEach(v => tr.appendChild(cell(v)));
+      if (r.flagged) tr.style.color = 'var(--danger, #b00020)';
+      body.appendChild(tr);
+    });
+  }
+
+  async function loadCountTab() {
+    const today = todayISO();
+    const countDate = $('#countForm input[name="counted_on"]');
+    if (!countDate.value) countDate.value = today;
+    const [ing, recent] = await Promise.all([
+      client.from('feed_ingredients').select('id, name').eq('active', true).order('name'),
+      client.from('ingredient_counts').select('ingredient_id').gte('counted_on', shiftDate(today, -6))
+    ]);
+    const msg = $('#countMsg');
+    if (ing.error || recent.error) { flash(msg, friendly(ing.error || recent.error), false); return; }
+    const sel = $('#countIngredient');
+    const keep = sel.value;
+    sel.innerHTML = '';
+    sel.add(new Option('Select ingredient', ''));
+    ing.data.forEach(i => sel.add(new Option(i.name, i.id)));
+    sel.value = keep;
+
+    fillWasteItems(ing.data);
+    const counted = new Set(recent.data.map(r => r.ingredient_id));
+    const done = ing.data.filter(i => counted.has(i.id)).map(i => i.name);
+    const due = ing.data.filter(i => !counted.has(i.id)).map(i => i.name);
+    $('#countDoneList').textContent = done.length ? done.join(', ') : 'Nothing counted yet this week.';
+    $('#countDueList').textContent = due.length ? due.join(', ') : 'Everything is counted this week.';
+    await loadWasteRecent();
+  }
+
+  $('#countForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#countMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording counts needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('ingredient_counts').insert({
+      counted_on: v.counted_on,
+      ingredient_id: v.ingredient_id,
+      kg_counted: Number(v.kg_counted),
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    const name = $('#countIngredient').selectedOptions[0].text;
+    $('input[name="kg_counted"]', form).value = '';
+    $('input[name="notes"]', form).value = '';
+    flash(msg, name + ' count saved.', true);
+    await loadCountTab();
+  });
+
+  $('#ingBuyForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#ingBuyMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording purchases needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('ingredient_purchases').insert({
+      purchased_on: v.purchased_on,
+      ingredient_id: v.ingredient_id,
+      kg: Number(v.kg),
+      total_cost: v.total_cost === null ? null : Number(v.total_cost),
+      supplier: v.supplier,
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    $('input[name="purchased_on"]', form).value = todayISO();
+    flash(msg, 'Purchase saved.', true);
+    await loadFeed();
+  });
+
+  $('#ingredientForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#ingredientMsg');
+    if (!navigator.onLine) { flash(msg, 'Adding ingredients needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('feed_ingredients').insert({ name: v.name.trim() });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    flash(msg, 'Ingredient added.', true);
+    await loadFeed();
+  });
+
+  $('#recipeAddLine').addEventListener('click', addRecipeLine);
+
+  $('#recipeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#recipeMsg');
+    if (!navigator.onLine) { flash(msg, 'Saving recipes needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const lines = $$('#recipeLines .recipe-line').map(row => ({
+      ingredient_id: row.querySelector('.lineIngredient').value,
+      percent: Number(row.querySelector('.linePercent').value || 0)
+    })).filter(l => l.ingredient_id || l.percent);
+    if (lines.some(l => !l.ingredient_id || !(l.percent > 0))) {
+      flash(msg, 'Each line needs an ingredient and a percentage above 0.', false); return;
+    }
+    const { error } = await client.rpc('save_feed_recipe', { p_name: v.name, p_feed_type: v.feed_type, p_lines: lines });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    $('#recipeLines').innerHTML = '';
+    updateRecipeTotal();
+    flash(msg, 'Recipe saved.', true);
+    await loadFeed();
+  });
+
+  $('#mixRecipe').addEventListener('change', updateMixPreview);
+  $('#mixKg').addEventListener('input', updateMixPreview);
+
+  $('#mixForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#mixMsg');
+    if (!navigator.onLine) { flash(msg, 'Mixing needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.rpc('mix_feed_batch', {
+      p_recipe_id: v.recipe_id, p_mixed_on: v.mixed_on, p_kg: Number(v.kg)
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    $('#mixKg').value = '';
+    flash(msg, 'Batch mixed and added to the feed stock.', true);
+    await loadFeed();
+  });
 
   $('#feedBuyForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -3404,6 +4186,28 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         });
       });
 
+      // Ingredient stock: weekly counts due, and flagged differences for managers.
+      const [ingAll, countsWeek] = await Promise.all([
+        client.from('feed_ingredients').select('id, name').eq('active', true),
+        client.from('ingredient_counts').select('ingredient_id').gte('counted_on', shiftDate(today, -6))
+      ]);
+      if (!ingAll.error && !countsWeek.error && ingAll.data.length) {
+        const counted = new Set(countsWeek.data.map(r => r.ingredient_id));
+        const due = ingAll.data.filter(i => !counted.has(i.id)).map(i => i.name);
+        if (due.length) add('Ingredient stock not counted this week: ' + due.join(', ') + '.');
+      }
+      if (['admin', 'manager'].includes(profile.role)) {
+        const checks = await computeCountCheck();
+        checks.filter(c => c.flagged).forEach(c =>
+          add('Stock check: ' + c.name + ' was ' + (c.lastVar < 0 ? 'short' : 'over') + ' by ' + Math.abs(c.lastVar) + ' kg at its last count.'));
+        const theft = await client.from('feed_waste')
+          .select('wasted_on, item_type, feed_type, kg, feed_ingredients(name)')
+          .eq('reason', 'Theft suspected').gte('wasted_on', shiftDate(today, -6));
+        if (!theft.error) {
+          theft.data.forEach(w => add('Theft suspected: ' + wasteItemName(w) + ', ' + w.kg + ' kg on ' + w.wasted_on + '.'));
+        }
+      }
+
       if (!box.children.length) add('Nothing needs attention today.');
     } catch (e) {
       add(friendly(e));
@@ -3444,7 +4248,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     if (!navigator.onLine) { note(body, 'Offline. Money needs an internet connection.'); return; }
 
     try {
-      const [expenses, feed, eggs, lines, flocks] = await Promise.all([
+      const [expenses, feed, eggs, lines, flocks, ingBuys] = await Promise.all([
         fetchAll(() => client.from('expenses')
           .select('id, expense_date, category, cost_centre, description, amount, suppliers(name), accounts(name)')
           .gte('expense_date', from).lte('expense_date', to).order('expense_date', { ascending: false })),
@@ -3453,7 +4257,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         fetchAll(() => client.from('egg_collections').select('record_date, total_eggs')
           .gte('record_date', from).lte('record_date', to)),
         fetchAll(() => client.from('invoice_lines').select('quantity, products(kind), invoices(invoice_date, status)')),
-        client.from('flocks').select('bird_type, placed_count').eq('status', 'active')
+        client.from('flocks').select('bird_type, placed_count').eq('status', 'active'),
+        fetchAll(() => client.from('ingredient_purchases').select('purchased_on, total_cost')
+          .gte('purchased_on', from).lte('purchased_on', to))
       ]);
       if (flocks.error) throw flocks.error;
 
@@ -3461,6 +4267,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const costs = expenses.map(e => ({ category: e.category, cc: e.cost_centre, amount: Number(e.amount) }));
       feed.filter(f => f.total_cost !== null)
         .forEach(f => costs.push({ category: 'Feed (bought)', cc: 'shared', amount: Number(f.total_cost) }));
+      ingBuys.filter(p => p.total_cost !== null)
+        .forEach(p => costs.push({ category: 'Feed ingredients', cc: 'shared', amount: Number(p.total_cost) }));
 
       const birdsOf = (type) => flocks.data.filter(f => f.bird_type === type)
         .reduce((s, f) => s + Number(f.placed_count || 0), 0);
@@ -3606,12 +4414,14 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
       if (!isFin) return;
 
-      const [lines, payments, feed, expenses] = await Promise.all([
+      const [lines, payments, feed, expenses, ingBuys] = await Promise.all([
         fetchAll(() => client.from('invoice_lines').select('quantity, line_total, products(kind), invoices(invoice_date, status)')),
         fetchAll(() => client.from('payments').select('payment_date, amount').gte('payment_date', from).lte('payment_date', to)),
         fetchAll(() => client.from('feed_purchases').select('purchased_on, total_cost').gte('purchased_on', from).lte('purchased_on', to)),
         fetchAll(() => client.from('expenses').select('expense_date, category, cost_centre, amount')
-          .gte('expense_date', from).lte('expense_date', to))
+          .gte('expense_date', from).lte('expense_date', to)),
+        fetchAll(() => client.from('ingredient_purchases').select('purchased_on, total_cost')
+          .gte('purchased_on', from).lte('purchased_on', to))
       ]);
 
       // Sales (open invoices dated in the month)
@@ -3636,6 +4446,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const costs = expenses.map(e => ({ category: e.category, cc: e.cost_centre, amount: Number(e.amount) }));
       feed.filter(f => f.total_cost !== null)
         .forEach(f => costs.push({ category: 'Feed (bought)', cc: 'shared', amount: Number(f.total_cost) }));
+      ingBuys.filter(p => p.total_cost !== null)
+        .forEach(p => costs.push({ category: 'Feed ingredients', cc: 'shared', amount: Number(p.total_cost) }));
       const birdsOf = (type) => flocks.data.filter(f => f.bird_type === type)
         .reduce((s, f) => s + Number(f.placed_count || 0), 0);
       const layerBirds = birdsOf('layer');
@@ -3815,6 +4627,158 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadMoneyRefs();
   });
 
+  // ---------- Broiler weights and feed conversion ----------
+  const CHICK_KG = 0.042;   // weight of a day-old broiler chick, in kg. Change if your hatchery differs.
+
+  async function loadBroilers() {
+    const body = $('#weighBody');
+    const msg = $('#weighListMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    $('#weighForm input[name="weighed_on"]').value ||= todayISO();
+    if (!navigator.onLine) { flash(msg, 'Weighings need an internet connection to show.', false); return; }
+
+    try {
+      const [flocks, weighings] = await Promise.all([
+        client.from('flocks').select('id, code, placed_on, placed_count, status, chick_weight_kg')
+          .eq('bird_type', 'broiler').order('placed_on', { ascending: false }),
+        client.from('broiler_weighings').select('flock_id, weighed_on, birds_sampled, sample_kg')
+          .order('weighed_on', { ascending: false }).limit(300)
+      ]);
+      if (flocks.error) throw flocks.error;
+      if (weighings.error) throw weighings.error;
+
+      broilerFlocks = flocks.data;
+      $$('.broilerFlockSelect').concat([$('#weighFlock')]).forEach(sel => {
+        const keep = sel.value;
+        sel.innerHTML = '';
+        sel.add(new Option('Select flock', ''));
+        flocks.data.forEach(f => sel.add(new Option(f.code + ' (placed ' + f.placed_on + ')', f.id)));
+        sel.value = keep;
+      });
+      $('#removalForm input[name="removed_on"]').value ||= todayISO();
+
+      const ids = flocks.data.map(f => f.id);
+      const [checks, deaths, removals] = ids.length ? await Promise.all([
+        fetchAll(() => client.from('daily_checks').select('record_date, flock_id, feed_kg').in('flock_id', ids)),
+        fetchAll(() => client.from('mortality').select('record_date, flock_id, deaths').in('flock_id', ids)),
+        fetchAll(() => client.from('flock_removals').select('removed_on, flock_id, birds').in('flock_id', ids))
+      ]) : [[], [], []];
+
+      const rows = weighings.data.map(w => {
+        const f = flocks.data.find(x => x.id === w.flock_id);
+        if (!f) return null;
+        const placed = Number(f.placed_count);
+        const avgKg = Number(w.sample_kg) / Number(w.birds_sampled);
+        const dead = sumOf(deaths.filter(d => d.flock_id === f.id && d.record_date <= w.weighed_on), 'deaths');
+        const removed = sumOf(removals.filter(r => r.flock_id === f.id && r.removed_on <= w.weighed_on), 'birds');
+        const alive = placed - dead - removed;
+        const feed = sumOf(checks.filter(c => c.flock_id === f.id && c.record_date <= w.weighed_on), 'feed_kg');
+        const chick = Number(f.chick_weight_kg || CHICK_KG);
+        const gain = avgKg * alive - placed * chick;
+        return {
+          cells: [
+            w.weighed_on,
+            f.code,
+            w.birds_sampled,
+            round1(avgKg * 1000),
+            alive,
+            round2(feed),
+            gain > 0 ? round2(gain) : '—',
+            gain > 0 && feed > 0 ? round2(feed / gain) : '—'
+          ]
+        };
+      }).filter(Boolean);
+
+      await loadRemovalList();
+      if (!rows.length) emptyRow(body, 8, 'No weighings recorded yet.');
+      rows.forEach(r => {
+        const tr = document.createElement('tr');
+        r.cells.forEach(v => tr.appendChild(cell(v)));
+        body.appendChild(tr);
+      });
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  let broilerFlocks = [];
+
+  async function loadRemovalList() {
+    const body = $('#removalBody');
+    body.innerHTML = '';
+    const { data, error } = await client.from('flock_removals')
+      .select('removed_on, birds, reason, notes, flocks(code)')
+      .order('removed_on', { ascending: false }).limit(30);
+    if (error) { emptyRow(body, 5, friendly(error)); return; }
+    if (!data.length) { emptyRow(body, 5, 'No removals recorded.'); return; }
+    data.forEach(r => {
+      const tr = document.createElement('tr');
+      [r.removed_on, r.flocks ? r.flocks.code : '', r.birds, r.reason, r.notes || '']
+        .forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#chickForm select').addEventListener('change', () => {
+    const f = broilerFlocks.find(x => x.id === $('#chickForm select').value);
+    $('#chickForm input[name="chick_weight_kg"]').value = f ? f.chick_weight_kg : '';
+  });
+
+  $('#chickForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#chickMsg');
+    if (!navigator.onLine) { flash(msg, 'Saving needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('flocks')
+      .update({ chick_weight_kg: Number(v.chick_weight_kg) }).eq('id', v.flock_id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Chick weight saved for this flock.', true);
+    await loadBroilers();
+  });
+
+  $('#removalForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#removalMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording removals needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('flock_removals').insert({
+      removed_on: v.removed_on,
+      flock_id: v.flock_id,
+      birds: Number(v.birds),
+      reason: v.reason,
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    $('input[name="birds"]', form).value = '';
+    $('input[name="notes"]', form).value = '';
+    flash(msg, 'Removal recorded.', true);
+    await loadBroilers();
+  });
+
+  $('#weighForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#weighMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording weighings needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('broiler_weighings').insert({
+      flock_id: v.flock_id,
+      weighed_on: v.weighed_on,
+      birds_sampled: Number(v.birds_sampled),
+      sample_kg: Number(v.sample_kg),
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    $('input[name="birds_sampled"]', form).value = '';
+    $('input[name="sample_kg"]', form).value = '';
+    $('input[name="notes"]', form).value = '';
+    flash(msg, 'Weighing saved.', true);
+    await loadBroilers();
+  });
+
   // ---------- Vaccine programme (Medicine list tab) ----------
   async function loadProgramme() {
     const body = $('#progBody');
@@ -3890,6 +4854,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
       if (tab === 'accounts') loadMoneyRefs();
       if (tab === 'users') loadStaff();
+      if (tab === 'count') loadCountTab();
+      if (tab === 'broilers') loadBroilers();
       if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
     });
