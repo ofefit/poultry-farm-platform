@@ -3731,10 +3731,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
       // Cash and balances
       const cash = sumOf(accts.data, 'balance');
-      const owedIn = sumOf(recv.data, 'balance');
-      const owedOut = sumOf(pay.data, 'outstanding');
-      const overdueIn = sumOf(recv.data.filter(r => r.due_date < today), 'balance');
-      const overdueOut = sumOf(pay.data.filter(r => r.due_date < today), 'outstanding');
+      const owedIn = sumOf(recv, 'balance');
+      const owedOut = sumOf(pay, 'outstanding');
+      const overdueIn = sumOf(recv.filter(r => r.due_date < today), 'balance');
+      const overdueOut = sumOf(pay.filter(r => r.due_date < today), 'outstanding');
       kpiRows($('#dashCashBody'), [
         ['Cash in all accounts', money(round2(cash))],
         ['Customers owe us', money(round2(owedIn)) + ' (overdue ' + money(round2(overdueIn)) + ')'],
@@ -3771,8 +3771,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       };
       const receipts = Array(13).fill(0);
       const payments = Array(13).fill(0);
-      recv.data.forEach(r => { const w = bucket(r.due_date); if (ageInDays(today, r.due_date) <= 90) receipts[w] += Number(r.balance); });
-      pay.data.forEach(p => { const w = bucket(p.due_date); if (ageInDays(today, p.due_date) <= 90) payments[w] += Number(p.outstanding); });
+      recv.forEach(r => { const w = bucket(r.due_date); if (ageInDays(today, r.due_date) <= 90) receipts[w] += Number(r.balance); });
+      pay.forEach(p => { const w = bucket(p.due_date); if (ageInDays(today, p.due_date) <= 90) payments[w] += Number(p.outstanding); });
       let running = cash;
       const cfBody = $('#dashCashflowBody');
       cfBody.innerHTML = '';
