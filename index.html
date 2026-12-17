@@ -765,6 +765,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <label>Total weight of the birds weighed (kg)<input type="number" min="0.001" step="0.001" name="sample_kg" required inputmode="decimal"></label>
         <label class="full">Notes<input type="text" name="notes"></label>
       </div>
+      <p class="muted" id="weighAge">Pick the date and flock to see the age of the birds at weighing.</p>
       <div class="actions"><button class="btn" type="submit">Save weighing</button></div>
       <div class="msg" id="weighMsg"></div>
     </form>
@@ -811,7 +812,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <div class="msg" id="weighListMsg"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Date</th><th>Flock</th><th>Birds weighed</th><th>Average weight (g)</th><th>Birds alive (est.)</th><th>Feed to date (kg)</th><th>Live weight gained (kg)</th><th>Feed conversion</th></tr></thead>
+        <thead><tr><th>Date</th><th>Flock</th><th>Age (days)</th><th>Birds weighed</th><th>Average weight (g)</th><th>Birds alive (est.)</th><th>Feed to date (kg)</th><th>Live weight gained (kg)</th><th>Feed conversion</th></tr></thead>
         <tbody id="weighBody"></tbody>
       </table>
     </div>
@@ -4642,7 +4643,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const [flocks, weighings] = await Promise.all([
         client.from('flocks').select('id, code, placed_on, placed_count, status, chick_weight_kg')
           .eq('bird_type', 'broiler').order('placed_on', { ascending: false }),
-        client.from('broiler_weighings').select('flock_id, weighed_on, birds_sampled, sample_kg')
+        client.from('broiler_weighings').select('flock_id, weighed_on, age_days, birds_sampled, sample_kg')
           .order('weighed_on', { ascending: false }).limit(300)
       ]);
       if (flocks.error) throw flocks.error;
@@ -4676,10 +4677,12 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         const feed = sumOf(checks.filter(c => c.flock_id === f.id && c.record_date <= w.weighed_on), 'feed_kg');
         const chick = Number(f.chick_weight_kg || CHICK_KG);
         const gain = avgKg * alive - placed * chick;
+        const age = w.age_days != null ? w.age_days : ageInDays(f.placed_on, w.weighed_on);
         return {
           cells: [
             w.weighed_on,
             f.code,
+            age,
             w.birds_sampled,
             round1(avgKg * 1000),
             alive,
@@ -4691,7 +4694,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       }).filter(Boolean);
 
       await loadRemovalList();
-      if (!rows.length) emptyRow(body, 8, 'No weighings recorded yet.');
+      if (!rows.length) emptyRow(body, 9, 'No weighings recorded yet.');
       rows.forEach(r => {
         const tr = document.createElement('tr');
         r.cells.forEach(v => tr.appendChild(cell(v)));
@@ -4703,6 +4706,26 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
 
   let broilerFlocks = [];
+
+  // Whole days from one ISO date to another (rounded, so daylight-saving changes do not matter).
+  function ageInDays(placedIso, onIso) {
+    if (!placedIso || !onIso) return null;
+    return Math.round(daysBetween(onIso, placedIso));
+  }
+
+  // Shows the age the birds will be at the weighing, before the staff member saves.
+  function updateWeighAge() {
+    const flockId = $('#weighFlock').value;
+    const date = $('#weighForm input[name="weighed_on"]').value;
+    const f = broilerFlocks.find(x => x.id === flockId);
+    const out = $('#weighAge');
+    if (!f || !date) { out.textContent = 'Pick the date and flock to see the age of the birds at weighing.'; return; }
+    const days = ageInDays(f.placed_on, date);
+    if (days < 0) { out.textContent = 'The weighing date is before this flock was placed. Check the date.'; return; }
+    out.textContent = 'Birds will be ' + days + ' days old at this weighing (placed ' + f.placed_on + ').';
+  }
+  $('#weighFlock').addEventListener('change', updateWeighAge);
+  $('#weighForm input[name="weighed_on"]').addEventListener('change', updateWeighAge);
 
   async function loadRemovalList() {
     const body = $('#removalBody');
@@ -4775,7 +4798,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $('input[name="birds_sampled"]', form).value = '';
     $('input[name="sample_kg"]', form).value = '';
     $('input[name="notes"]', form).value = '';
-    flash(msg, 'Weighing saved.', true);
+    flash(msg, 'Weighing saved. Birds were ' + (ageInDays(broilerFlocks.find(x => x.id === v.flock_id)?.placed_on, v.weighed_on) ?? '?') + ' days old.', true);
     await loadBroilers();
   });
 
