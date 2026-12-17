@@ -2871,6 +2871,17 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     return h;
   }
 
+  // Opens the customer in the Customers form for editing. Loads the full record first,
+  // so the address and credit limit are not blanked by the shorter list held in memory.
+  async function editCustomerFromInvoice(customerId) {
+    if (!navigator.onLine) { alert('Editing a customer needs an internet connection.'); return; }
+    const { data, error } = await client.from('customers').select('*').eq('id', customerId).single();
+    if (error) { alert(friendly(error)); return; }
+    $('nav.tabs button[data-tab="customers"]').click();
+    showCustomerList();   // shows the form again if a customer profile was open
+    startEditCustomer(data);
+  }
+
   function infoRow(label, value) {
     const p = document.createElement('p');
     const b = document.createElement('strong');
@@ -2941,6 +2952,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     box.appendChild(h);
     box.appendChild(infoRow('Customer', cust ? cust.name : ''));
     if (cust && cust.phone) box.appendChild(infoRow('Phone', cust.phone));
+    if (cust && SALES_WRITE.includes(profile.role)) {
+      box.appendChild(button('Edit customer', () => editCustomerFromInvoice(cust.id)));
+    }
     box.appendChild(infoRow('Invoice date', r.invoice_date));
     box.appendChild(infoRow('Due date', r.due_date));
     box.appendChild(infoRow('Status', status));
