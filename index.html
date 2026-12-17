@@ -2322,6 +2322,29 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     out.appendChild(title);
     out.appendChild(simpleTable(METRIC_HEADERS, [metricCells(totalsOf(data))], ''));
 
+    // Stock and sales: eggs and broilers sold in the period, and what is on hand now.
+    out.appendChild(sectionTitle('Stock and sales'));
+    const stock = await client.rpc('farm_stock_sales', { p_from: range.from, p_to: range.to });
+    if (stock.error) {
+      const note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = friendly(stock.error);
+      out.appendChild(note);
+    } else {
+      out.appendChild(simpleTable(
+        ['Item', 'Sold', 'Unit', 'Sold value', 'On hand now', 'Sold per day', 'Days of stock left', 'Note'],
+        stock.data.map(r => [
+          r.item,
+          r.sold_units,
+          r.unit_label,
+          r.sold_value === null ? 'Finance roles only' : money(Number(r.sold_value)),
+          r.on_hand === null ? 'Not counted yet' : r.on_hand,
+          r.per_day,
+          r.days_of_stock === null ? '—' : r.days_of_stock,
+          r.note
+        ]), ''));
+    }
+
     out.appendChild(sectionTitle('By coop'));
     const byCoop = groupBy(data, r => r.coop);
     out.appendChild(simpleTable(['Coop', ...METRIC_HEADERS],
