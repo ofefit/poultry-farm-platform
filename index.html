@@ -18,7 +18,10 @@ button{font:inherit;cursor:pointer}
 .btn.secondary{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
 main{max-width:720px;margin:0 auto;padding:16px}
 #syncBar{max-width:720px;margin:12px auto 0;padding:0 16px}
-nav.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+nav.tabs{display:block;margin-bottom:14px}
+.tab-group{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tab-group:not(:has(button:not(.hidden))){display:none}
+.tab-group-label{width:100%;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:#5c665f;margin:2px 0 0}
 nav.tabs button{flex:0 0 auto;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:40px}
 nav.tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
@@ -76,33 +79,54 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 <main id="app" class="hidden">
 <div id="backupBanner" class="hidden"></div>
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="daily" aria-selected="true">Daily check</button>
-    <button role="tab" data-tab="round" aria-selected="false">Daily round</button>
-    <button role="tab" data-tab="mortality" aria-selected="false">Mortality</button>
-    <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
-    <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
-    <button role="tab" data-tab="today" aria-selected="false">Today</button>
-    <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
-    <button role="tab" data-tab="report" aria-selected="false" data-manager-only class="hidden">Monthly report</button>
-    <button role="tab" data-tab="count" aria-selected="false">Stock count</button>
-    <button role="tab" data-tab="broilers" aria-selected="false">Broilers</button>
-    <button role="tab" data-tab="layers" aria-selected="false">Layer weights</button>
-    <button role="tab" data-tab="feed" aria-selected="false" data-manager-only class="hidden">Feed store</button>
-    <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
-    <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
-    <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
-    <button role="tab" data-tab="corrections" aria-selected="false" data-manager-only class="hidden">Corrections</button>
-    <button role="tab" data-tab="history" aria-selected="false" data-audit-only class="hidden">History</button>
-    <button role="tab" data-tab="sales" aria-selected="false" data-finance-only class="hidden">Sales</button>
-    <button role="tab" data-tab="customers" aria-selected="false" data-finance-only class="hidden">Customers</button>
-    <button role="tab" data-tab="payments" aria-selected="false" data-finance-only class="hidden">Payments</button>
-    <button role="tab" data-tab="receivables" aria-selected="false" data-finance-only class="hidden">Receivables</button>
-    <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
-    <button role="tab" data-tab="prices" aria-selected="false" data-finance-only class="hidden">Prices</button>
-    <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
-    <button role="tab" data-tab="suppliers" aria-selected="false" data-finance-only class="hidden">Suppliers</button>
-    <button role="tab" data-tab="due" aria-selected="false" data-finance-only class="hidden">Payments due</button>
-    <button role="tab" data-tab="users" aria-selected="false" data-admin-only class="hidden">Users</button>
+    <div class="tab-group">
+      <p class="tab-group-label">Daily recording</p>
+      <button role="tab" data-tab="today" aria-selected="false">Today</button>
+      <button role="tab" data-tab="daily" aria-selected="true">Daily check</button>
+      <button role="tab" data-tab="round" aria-selected="false">Daily round</button>
+      <button role="tab" data-tab="mortality" aria-selected="false">Mortality</button>
+      <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
+      <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
+    </div>
+    <div class="tab-group">
+      <p class="tab-group-label">Flocks and birds</p>
+      <button role="tab" data-tab="broilers" aria-selected="false">Broilers</button>
+      <button role="tab" data-tab="layers" aria-selected="false">Layer weights</button>
+      <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
+      <button role="tab" data-tab="medicine-list" aria-selected="false" data-manager-only class="hidden">Medicine list</button>
+    </div>
+    <div class="tab-group">
+      <p class="tab-group-label">Feed and stock</p>
+      <button role="tab" data-tab="count" aria-selected="false">Stock count</button>
+      <button role="tab" data-tab="feed" aria-selected="false" data-manager-only class="hidden">Feed store</button>
+    </div>
+    <div class="tab-group">
+      <p class="tab-group-label">Sales and customers</p>
+      <button role="tab" data-tab="sales" aria-selected="false" data-finance-only class="hidden">Sales</button>
+      <button role="tab" data-tab="customers" aria-selected="false" data-finance-only class="hidden">Customers</button>
+      <button role="tab" data-tab="payments" aria-selected="false" data-finance-only class="hidden">Payments</button>
+      <button role="tab" data-tab="receivables" aria-selected="false" data-finance-only class="hidden">Receivables</button>
+      <button role="tab" data-tab="prices" aria-selected="false" data-finance-only class="hidden">Prices</button>
+    </div>
+    <div class="tab-group">
+      <p class="tab-group-label">Money and suppliers</p>
+      <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
+      <button role="tab" data-tab="suppliers" aria-selected="false" data-finance-only class="hidden">Suppliers</button>
+      <button role="tab" data-tab="due" aria-selected="false" data-finance-only class="hidden">Payments due</button>
+      <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
+    </div>
+    <div class="tab-group">
+      <p class="tab-group-label">Reports and history</p>
+      <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
+      <button role="tab" data-tab="report" aria-selected="false" data-manager-only class="hidden">Monthly report</button>
+      <button role="tab" data-tab="history" aria-selected="false" data-audit-only class="hidden">History</button>
+    </div>
+    <div class="tab-group">
+      <p class="tab-group-label">Admin</p>
+      <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
+      <button role="tab" data-tab="corrections" aria-selected="false" data-manager-only class="hidden">Corrections</button>
+      <button role="tab" data-tab="users" aria-selected="false" data-admin-only class="hidden">Users</button>
+    </div>
   </nav>
 
   <!-- Daily check -->
