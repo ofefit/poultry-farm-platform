@@ -134,6 +134,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <button role="tab" data-tab="dashboard" aria-selected="false" data-finance-only class="hidden">Owner dashboard</button>
         <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
         <button role="tab" data-tab="report" aria-selected="false" data-manager-only class="hidden">Monthly report</button>
+        <button role="tab" data-tab="review" aria-selected="false" data-check-only class="hidden">Bi-weekly review</button>
+        <button role="tab" data-tab="checks" aria-selected="false">Spot checks</button>
         <button role="tab" data-tab="history" aria-selected="false" data-audit-only class="hidden">History</button>
       </div>
     </div>
@@ -1362,6 +1364,78 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     </div>
   </section>
 
+  <section class="card hidden" data-panel="checks">
+    <div data-check-only>
+      <h2>Record a spot check</h2>
+      <p class="muted">Re-check a task that someone else recorded, such as a feed or ingredient count, and write down what you found. You cannot check your own work. Any difference is recorded against the person who did the task, and the record cannot be changed or deleted.</p>
+      <p class="muted" id="checkMine"></p>
+      <form id="checkForm">
+        <div class="grid">
+          <label>Date of check<input type="date" name="checked_on" required></label>
+          <label>Area<select name="area" required>
+            <option>Feed stock</option><option>Ingredient stock</option><option>Egg store</option>
+            <option>Bird count</option><option>Mortality record</option><option>Daily record</option><option>Other</option>
+          </select></label>
+          <label>Item<input name="item" placeholder="e.g. Layer mash, maize"></label>
+          <label>Date of the entry checked<input type="date" name="original_on"></label>
+          <label>Done by<select name="responsible_id" id="checkStaff" required></select></label>
+          <label>Recorded (kg or count)<input name="recorded_value" type="number" step="0.01" min="0"></label>
+          <label>Found on check (kg or count)<input name="found_value" type="number" step="0.01" min="0"></label>
+          <label>Result<select name="outcome" required>
+            <option>Matches</option><option>Discrepancy</option><option>Not done</option>
+          </select></label>
+        </div>
+        <label style="margin-top:12px">What you found (required for a discrepancy)<textarea name="explanation" rows="3"></textarea></label>
+        <div class="actions"><button class="btn" type="submit">Save check</button></div>
+        <div class="msg" id="checkMsg"></div>
+      </form>
+    </div>
+
+    <h2 style="margin-top:20px">Spot checks</h2>
+    <p class="muted">You see the checks about your own work. Admin and director see all checks.</p>
+    <div class="msg" id="checkListMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Area</th><th>Item</th><th>Done by</th><th>Checked by</th><th>Recorded</th><th>Found</th><th>Difference</th><th>Result</th><th>What was found</th><th>Response</th><th>Correction notes</th></tr></thead>
+        <tbody id="checkBody"></tbody>
+      </table>
+    </div>
+
+    <div data-hr-only>
+      <h2 style="margin-top:20px">HR summary</h2>
+      <p class="muted">For staff HR files. Admin and director only.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Staff</th><th>Checks on them</th><th>Matches</th><th>Discrepancies</th><th>Not done</th><th>Awaiting their response</th><th>Last checked</th></tr></thead>
+          <tbody id="hrBody"></tbody>
+        </table>
+      </div>
+      <h2 style="margin-top:20px">Checks made by each checker, this month</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Checker</th><th>Role</th><th>Month</th><th>Checks made</th><th>Expected</th></tr></thead>
+          <tbody id="cmBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card hidden" data-panel="review" data-check-only>
+    <h2>Bi-weekly review</h2>
+    <p class="muted">Patterns over the last 14 days, compared with the 14 days before. The arrows show direction only. The note says what each figure should look like. For a written summary, ask Claude.</p>
+    <div class="grid">
+      <label>Period ends on<input type="date" id="revTo"></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="revShow">Show</button></div>
+    <div class="msg" id="revMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Area</th><th>Measure</th><th>Last 14 days</th><th>Previous 14 days</th><th>Change</th><th>Note</th></tr></thead>
+        <tbody id="revBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="card hidden" data-panel="accounts" data-finance-only>
     <div data-money-write>
       <h2>Add an account</h2>
@@ -2202,7 +2276,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   async function startSession(session) {
     let p = null;
     const { data, error } = await client
-      .from('profiles').select('full_name, role, active').eq('id', session.user.id).single();
+      .from('profiles').select('id, full_name, role, active').eq('id', session.user.id).single();
 
     if (!error && data) {
       p = data;
@@ -2234,6 +2308,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $('#histFrom').value = twoYearsAgo();
     const canFin = FIN_ROLES.includes(profile.role);
     $$('[data-finance-only]').forEach(el => show(el, canFin));
+    $$('[data-check-only]').forEach(el => show(el, ['admin', 'manager', 'director'].includes(profile.role)));
+    $$('[data-hr-only]').forEach(el => show(el, ['admin', 'director'].includes(profile.role)));
     $$('[data-sales-write]').forEach(el => show(el, SALES_WRITE.includes(profile.role)));
     $$('[data-money-write]').forEach(el => show(el, MONEY_WRITE.includes(profile.role)));
     if (canFin) {
@@ -4223,6 +4299,207 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
   $('#cdueShow').addEventListener('click', loadCustomersDue);
 
+  // ---------- Spot checks: a second person re-checks a task, and records the result ----------
+  const CHECK_TARGET = { manager: 2, director: 1 };   // checks expected per month
+  let staffById = {};
+
+  const staffName = (id) => (staffById[id] ? staffById[id].full_name : '');
+
+  async function loadStaffList() {
+    const { data, error } = await client.rpc('list_staff');
+    if (error) throw error;
+    staffById = {};
+    data.forEach(s => { staffById[s.id] = s; });
+    const sel = $('#checkStaff');
+    const keep = sel.value;
+    sel.innerHTML = '';
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = 'Choose the person who did the task';
+    sel.appendChild(first);
+    data.filter(s => s.active && s.id !== profile.id).forEach(s => {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = s.full_name + ' (' + s.role + ')';
+      sel.appendChild(o);
+    });
+    sel.value = keep;
+  }
+
+  async function loadMyChecks() {
+    const el = $('#checkMine');
+    el.textContent = '';
+    if (!['admin', 'manager', 'director'].includes(profile.role)) return;
+    const { data, error } = await client.rpc('my_checks_this_month');
+    if (error || !data || !data.length) return;
+    const row = data[0];
+    el.textContent = 'Your checks this month: ' + row.checks
+      + (row.target ? ' of ' + row.target + ' expected' : '') + '.';
+  }
+
+  async function loadChecks() {
+    const msg = $('#checkListMsg');
+    msg.className = 'msg';
+    const form = $('#checkForm');
+    if (!form.elements.checked_on.value) form.elements.checked_on.value = todayISO();
+    if (!navigator.onLine) { flash(msg, 'Spot checks needs an internet connection.', false); return; }
+    try {
+      await loadStaffList();
+      const { data, error } = await client.from('spot_checks').select('*')
+        .order('checked_on', { ascending: false }).order('entered_at', { ascending: false }).limit(300);
+      if (error) throw error;
+      const notesBy = {};
+      if (data.length) {
+        const nr = await client.from('spot_check_notes').select('*')
+          .in('spot_check_id', data.map(c => c.id)).order('noted_at');
+        if (nr.error) throw nr.error;
+        nr.data.forEach(n => { (notesBy[n.spot_check_id] = notesBy[n.spot_check_id] || []).push(n); });
+      }
+      const body = $('#checkBody');
+      body.innerHTML = '';
+      if (!data.length) emptyRow(body, 12, 'No spot checks you can see yet.');
+      data.forEach(c => {
+        const tr = document.createElement('tr');
+        [c.checked_on, c.area, c.item || '', staffName(c.responsible_id), staffName(c.checker_id),
+          c.recorded_value ?? '', c.found_value ?? '', c.difference ?? '', c.outcome, c.explanation || '']
+          .forEach(v => tr.appendChild(cell(v)));
+        const td = document.createElement('td');
+        if (c.outcome === 'Discrepancy') {
+          if (c.staff_response) {
+            td.textContent = 'Response: ' + c.staff_response;
+          } else if (c.responsible_id === profile.id) {
+            td.appendChild(button('Respond', () => respondCheck(c.id)));
+          } else {
+            td.textContent = 'Awaiting response';
+          }
+        }
+        tr.appendChild(td);
+        const nd = document.createElement('td');
+        (notesBy[c.id] || []).forEach(n => {
+          const p = document.createElement('div');
+          p.textContent = n.noted_at.slice(0, 10) + ' ' + staffName(n.noted_by) + ': ' + n.note;
+          nd.appendChild(p);
+        });
+        if (['admin', 'director'].includes(profile.role) || c.checker_id === profile.id) {
+          nd.appendChild(button('Add note', () => addCheckNote(c.id)));
+        }
+        tr.appendChild(nd);
+        body.appendChild(tr);
+      });
+      await loadMyChecks();
+      await loadHr();
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  async function loadHr() {
+    if (!['admin', 'director'].includes(profile.role)) return;
+    const [hr, cm] = await Promise.all([
+      client.from('v_hr_checks').select('*'),
+      client.from('v_checker_month').select('*').order('month', { ascending: false }).limit(60)
+    ]);
+    if (hr.error) throw hr.error;
+    if (cm.error) throw cm.error;
+    const hb = $('#hrBody');
+    hb.innerHTML = '';
+    if (!hr.data.length) emptyRow(hb, 7, 'No checks recorded yet.');
+    hr.data.forEach(h => {
+      const tr = document.createElement('tr');
+      [staffName(h.responsible_id), h.checks_on_them, h.matches, h.discrepancies, h.not_done,
+        h.awaiting_response, h.last_checked].forEach(v => tr.appendChild(cell(v)));
+      hb.appendChild(tr);
+    });
+    const cb = $('#cmBody');
+    cb.innerHTML = '';
+    if (!cm.data.length) emptyRow(cb, 5, 'No checks recorded yet.');
+    cm.data.forEach(c => {
+      const who = staffById[c.checker_id];
+      const role = who ? who.role : '';
+      const tr = document.createElement('tr');
+      [staffName(c.checker_id), role, c.month, c.checks, CHECK_TARGET[role] || '—']
+        .forEach(v => tr.appendChild(cell(v)));
+      cb.appendChild(tr);
+    });
+  }
+
+  async function addCheckNote(checkId) {
+    const msg = $('#checkListMsg');
+    const text = window.prompt('Write the correction note. The original check stays as it was.');
+    if (!text || !text.trim()) return;
+    if (!navigator.onLine) { flash(msg, 'Adding a note needs an internet connection.', false); return; }
+    const { error } = await client.from('spot_check_notes')
+      .insert({ spot_check_id: checkId, note: text.trim(), noted_by: profile.id });
+    if (error) { flash(msg, friendly(error), false); return; }
+    loadChecks();
+  }
+
+  async function respondCheck(id) {
+    const text = window.prompt('Write your explanation for this difference. It will be kept with the record.');
+    if (!text || !text.trim()) return;
+    if (!navigator.onLine) { flash($('#checkListMsg'), 'Responding needs an internet connection.', false); return; }
+    const { error } = await client.rpc('respond_to_spot_check', { p_id: id, p_response: text.trim() });
+    if (error) { flash($('#checkListMsg'), friendly(error), false); return; }
+    loadChecks();
+  }
+
+  $('#checkForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const msg = $('#checkMsg');
+    msg.className = 'msg';
+    if (!navigator.onLine) { flash(msg, 'Saving needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    if (!v.responsible_id) { flash(msg, 'Choose the person who did the task.', false); return; }
+    if (v.outcome === 'Discrepancy' && !v.explanation) {
+      flash(msg, 'Write what you found for a discrepancy.', false);
+      return;
+    }
+    const payload = {
+      checked_on: v.checked_on,
+      area: v.area,
+      item: v.item || null,
+      original_on: v.original_on || null,
+      responsible_id: v.responsible_id,
+      checker_id: profile.id,
+      recorded_value: numOrNull(v.recorded_value),
+      found_value: numOrNull(v.found_value),
+      outcome: v.outcome,
+      explanation: v.explanation || null
+    };
+    const { error } = await client.from('spot_checks').insert(payload);
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Recorded.', true);
+    form.reset();
+    form.elements.checked_on.value = todayISO();
+    loadChecks();
+  });
+
+  // ---------- Bi-weekly review: patterns over the last 14 days ----------
+  async function loadReview() {
+    const msg = $('#revMsg');
+    const body = $('#revBody');
+    msg.className = 'msg';
+    body.innerHTML = '';
+    if (!$('#revTo').value) $('#revTo').value = todayISO();
+    const to = $('#revTo').value;
+    if (!navigator.onLine) { flash(msg, 'The review needs an internet connection.', false); return; }
+    try {
+      const { data, error } = await client.rpc('biweekly_review', { p_to: to });
+      if (error) throw error;
+      if (!data.length) emptyRow(body, 6, 'Nothing to show.');
+      data.forEach(r => {
+        const tr = document.createElement('tr');
+        [r.area, r.measure, r.this_period, r.previous_period, r.flag, r.note].forEach(v => tr.appendChild(cell(v)));
+        body.appendChild(tr);
+      });
+      msg.textContent = 'The 14 days ending ' + to + ', compared with the 14 days before.';
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+  $('#revShow').addEventListener('click', loadReview);
+
   $('#paySave').addEventListener('click', async () => {
     const msg = $('#payMsg');
     msg.className = 'msg';
@@ -6202,6 +6479,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'suppliers') loadSuppliers();
       if (tab === 'due') loadPaymentsDue();
       if (tab === 'cdue') loadCustomersDue();
+      if (tab === 'checks') loadChecks();
+      if (tab === 'review') loadReview();
       if (tab === 'dashboard') loadDashboard();
       if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
