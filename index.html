@@ -81,8 +81,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <nav class="tabs" role="tablist">
     <div class="tab-group">
       <p class="tab-group-label">Daily recording</p>
-      <button role="tab" data-tab="today" aria-selected="false">Today</button>
-      <button role="tab" data-tab="daily" aria-selected="true">Daily check</button>
+      <button role="tab" data-tab="today" aria-selected="true">Today</button>
+      <button role="tab" data-tab="daily" aria-selected="false">Daily check</button>
       <button role="tab" data-tab="round" aria-selected="false">Daily round</button>
       <button role="tab" data-tab="mortality" aria-selected="false">Mortality</button>
       <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
@@ -130,7 +130,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </nav>
 
   <!-- Daily check -->
-  <section class="card" data-panel="daily">
+  <section class="card hidden" data-panel="daily">
     <h2>Daily check (temperature, feed, water)</h2>
     <form data-form="daily">
       <div class="grid">
@@ -230,7 +230,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
 
   <!-- Today -->
-  <section class="card hidden" data-panel="today">
+  <section class="card" data-panel="today">
     <h2>Alerts</h2>
     <ul id="alertsList"></ul>
     <h2 style="margin-top:20px">Recent daily summary</h2>
