@@ -1138,7 +1138,16 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <label>Quantity<input type="number" min="0.01" step="0.01" name="quantity" required inputmode="decimal"></label>
           <label>Unit<input type="text" name="unit" placeholder="bag, crate, kg, litre, piece" required></label>
           <label>Price per unit (GH₵)<input type="number" min="0" step="0.01" name="unit_price" required inputmode="decimal"></label>
-          <label>Paid from<select name="account_id" class="accountSelect"></select></label>
+          <label>Payment<select name="payment_terms" id="purTerms" required>
+            <option value="Paid now">Paid now</option><option value="On credit">On credit (pay later)</option>
+          </select></label>
+          <label>How it was paid<select name="payment_method" id="purMethod">
+            <option value="">Choose</option><option value="Cash">Cash</option><option value="MoMo">MoMo</option>
+            <option value="Bank transfer">Bank transfer</option><option value="Cheque">Cheque</option>
+            <option value="Card">Card</option><option value="Other">Other</option>
+          </select></label>
+          <label id="purAccountWrap">Paid from<select name="account_id" class="accountSelect"></select></label>
+          <label id="purDueWrap" class="hidden">Due date<input type="date" name="due_date" id="purDue"></label>
           <label>Invoice or receipt number<input type="text" name="reference"></label>
           <label class="full">Notes<input type="text" name="notes"></label>
         </div>
@@ -1146,6 +1155,41 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <div class="actions"><button class="btn" type="submit">Save purchase</button></div>
         <div class="msg" id="purMsg"></div>
       </form>
+    </div>
+
+    <h2 style="margin-top:20px">Owed to suppliers (on credit)</h2>
+    <p class="muted">Credit purchases not yet fully paid, earliest due date first. Overdue lines are marked.</p>
+    <div class="msg" id="owedMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Due</th><th>Supplier</th><th>Item</th><th>Bought</th><th>Cost</th><th>Paid so far</th><th>Outstanding</th><th>Status</th></tr></thead>
+        <tbody id="owedBody"></tbody>
+      </table>
+    </div>
+
+    <div data-money-write>
+      <h2 style="margin-top:20px">Pay a supplier</h2>
+      <p class="muted">Choose the supplier and enter how much to pay against each open purchase. One payment can cover several purchases.</p>
+      <div class="grid">
+        <label>Supplier<select id="payFor"></select></label>
+        <label>Date paid<input type="date" id="payOn"></label>
+        <label>How it was paid<select id="payMethod">
+          <option value="Cash">Cash</option><option value="MoMo">MoMo</option><option value="Bank transfer">Bank transfer</option>
+          <option value="Cheque">Cheque</option><option value="Card">Card</option><option value="Other">Other</option>
+        </select></label>
+        <label>Paid from<select id="payAccount" class="accountSelect"></select></label>
+        <label>Cheque, MoMo or bank reference<input type="text" id="payRef"></label>
+        <label>Notes<input type="text" id="payNotes"></label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Bought</th><th>Item</th><th>Due</th><th>Outstanding</th><th>Pay now (GH₵)</th><th></th></tr></thead>
+          <tbody id="payOpenBody"></tbody>
+        </table>
+      </div>
+      <p class="muted" id="payTotal">Total to pay: —</p>
+      <div class="actions"><button class="btn" type="button" id="paySave">Record payment</button></div>
+      <div class="msg" id="payMsg"></div>
     </div>
 
     <h2 style="margin-top:20px">Purchases</h2>
@@ -1161,7 +1205,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <div class="msg" id="purListMsg"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Date</th><th>Supplier</th><th>Item</th><th>Quantity</th><th>Unit</th><th>Price per unit</th><th>Total</th><th>Category</th><th>Reference</th></tr></thead>
+        <thead><tr><th>Date</th><th>Supplier</th><th>Item</th><th>Quantity</th><th>Unit</th><th>Price per unit</th><th>Total</th><th>Payment</th><th>Due</th><th>Category</th><th>Reference</th></tr></thead>
         <tbody id="purBody"></tbody>
       </table>
     </div>
@@ -3491,15 +3535,29 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $('#purTo').value ||= $('#supTo').value;
     if (!navigator.onLine) { flash(msg, 'Suppliers need an internet connection to show.', false); return; }
     try {
-      const [sup, purs] = await Promise.all([
+      const [sup, purs, owedRows] = await Promise.all([
         client.from('suppliers').select('id, name, contact_person, phone, address, supplies, notes, active').order('name'),
         fetchAll(() => client.from('supplier_purchases')
-          .select('id, supplier_id, purchased_on, category, item_description, quantity, unit, unit_price, total_cost, reference')
-          .order('purchased_on', { ascending: false }))
+          .select('id, supplier_id, purchased_on, category, item_description, quantity, unit, unit_price, total_cost, reference, payment_terms, payment_method, due_date')
+          .order('purchased_on', { ascending: false })),
+        fetchAll(() => client.from('v_supplier_outstanding')
+          .select('purchase_id, supplier_id, supplier_name, purchased_on, due_date, item_description, total_cost, paid, outstanding, status')
+          .order('due_date', { ascending: true }))
       ]);
       if (sup.error) throw sup.error;
       supplierList = sup.data;
       allPurchases = purs;
+      owed = owedRows;
+
+      const psel = $('#payFor');
+      const keepP = psel.value;
+      psel.innerHTML = '';
+      psel.add(new Option('Choose supplier', ''));
+      supplierList.filter(s => s.active).forEach(s => psel.add(new Option(s.name, s.id)));
+      psel.value = keepP;
+      $('#payOn').value ||= todayISO();
+      renderOwed();
+      renderPayOpen();
 
       const fsel = $('#purFilterSupplier');
       const keepF = fsel.value;
@@ -3542,13 +3600,16 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const rows = allPurchases.filter(p =>
       (!supId || p.supplier_id === supId) && (!from || p.purchased_on >= from) && (!to || p.purchased_on <= to));
     const nameOf = (id) => { const s = supplierList.find(x => x.id === id); return s ? s.name : '?'; };
+    const paymentText = (p) => p.payment_terms === 'On credit' ? 'On credit'
+      : 'Paid' + (p.payment_method ? ' · ' + p.payment_method : '');
+    const dueText = (p) => p.payment_terms === 'On credit' ? (p.due_date || '') : '';
     purchaseCsv = rows.map(p => [p.purchased_on, nameOf(p.supplier_id), p.item_description, p.quantity, p.unit,
-      p.unit_price, p.total_cost, p.category, p.reference || '']);
-    if (!rows.length) { emptyRow(body, 9, 'No purchases in this period.'); return; }
+      p.unit_price, p.total_cost, paymentText(p), dueText(p), p.category, p.reference || '']);
+    if (!rows.length) { emptyRow(body, 11, 'No purchases in this period.'); return; }
     rows.forEach(p => {
       const tr = document.createElement('tr');
       [p.purchased_on, nameOf(p.supplier_id), p.item_description, p.quantity, p.unit,
-        money(Number(p.unit_price)), money(Number(p.total_cost)), p.category, p.reference || '']
+        money(Number(p.unit_price)), money(Number(p.total_cost)), paymentText(p), dueText(p), p.category, p.reference || '']
         .forEach(v => tr.appendChild(cell(v)));
       body.appendChild(tr);
     });
@@ -3620,6 +3681,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const msg = $('#purMsg');
     if (!navigator.onLine) { flash(msg, 'Saving needs an internet connection.', false); return; }
     const v = cleanPayload(form);
+    const credit = v.payment_terms === 'On credit';
+    if (!credit && !v.payment_method) { flash(msg, 'Choose how it was paid.', false); return; }
+    if (!credit && !v.account_id) { flash(msg, 'Choose the account it was paid from.', false); return; }
+    if (credit && !v.due_date) { flash(msg, 'Enter the due date for a purchase on credit.', false); return; }
     const { error } = await client.from('supplier_purchases').insert({
       supplier_id: v.supplier_id,
       purchased_on: v.purchased_on,
@@ -3629,7 +3694,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       quantity: Number(v.quantity),
       unit: v.unit,
       unit_price: Number(v.unit_price),
-      account_id: v.account_id || null,
+      payment_terms: credit ? 'On credit' : 'Paid now',
+      payment_method: credit ? null : v.payment_method,
+      due_date: credit ? v.due_date : null,
+      account_id: credit ? null : v.account_id,
       reference: v.reference || null,
       notes: v.notes || null
     });
@@ -3641,6 +3709,103 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadSuppliers();
   });
 
+  // Credit purchases show a due date; paid-now purchases show the account and method.
+  function updatePurTerms() {
+    const credit = $('#purTerms').value === 'On credit';
+    show($('#purDueWrap'), credit);
+    show($('#purAccountWrap'), !credit);
+    $('#purDue').required = credit;
+    $('#purMethod').required = !credit;
+    $('#purAccountWrap select').required = !credit;
+  }
+  $('#purTerms').addEventListener('change', updatePurTerms);
+  updatePurTerms();
+
+  let owed = [];
+
+  function renderOwed() {
+    const body = $('#owedBody');
+    const msg = $('#owedMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    const rows = owed.filter(o => Number(o.outstanding) > 0);
+    if (!rows.length) { emptyRow(body, 8, 'Nothing owed on credit.'); return; }
+    rows.forEach(o => {
+      const tr = document.createElement('tr');
+      [o.due_date, o.supplier_name, o.item_description, o.purchased_on, money(Number(o.total_cost)),
+        money(Number(o.paid)), money(Number(o.outstanding)), o.status]
+        .forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+    const total = rows.reduce((s, o) => s + Number(o.outstanding), 0);
+    const overdue = rows.filter(o => o.status === 'Overdue').reduce((s, o) => s + Number(o.outstanding), 0);
+    msg.textContent = 'Owed in total: ' + money(round2(total)) + '. Overdue: ' + money(round2(overdue)) + '.';
+  }
+
+  function updatePayTotal() {
+    const total = [...$$('#payOpenBody input[data-purchase]')].reduce((s, i) => s + (Number(i.value) || 0), 0);
+    $('#payTotal').textContent = 'Total to pay: ' + money(round2(total));
+  }
+
+  function renderPayOpen() {
+    const body = $('#payOpenBody');
+    body.innerHTML = '';
+    const sid = $('#payFor').value;
+    if (!sid) { emptyRow(body, 6, 'Choose a supplier to see what is owed.'); updatePayTotal(); return; }
+    const rows = owed.filter(o => o.supplier_id === sid && Number(o.outstanding) > 0);
+    if (!rows.length) { emptyRow(body, 6, 'Nothing owed to this supplier.'); updatePayTotal(); return; }
+    rows.forEach(o => {
+      const tr = document.createElement('tr');
+      [o.purchased_on, o.item_description, o.due_date, money(Number(o.outstanding))].forEach(v => tr.appendChild(cell(v)));
+      const td = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = '0.01';
+      input.inputMode = 'decimal';
+      input.dataset.purchase = o.purchase_id;
+      input.dataset.max = String(Number(o.outstanding));
+      input.addEventListener('input', updatePayTotal);
+      td.appendChild(input);
+      tr.appendChild(td);
+      const full = document.createElement('td');
+      full.appendChild(button('Pay in full', () => { input.value = Number(o.outstanding).toFixed(2); updatePayTotal(); }));
+      tr.appendChild(full);
+      body.appendChild(tr);
+    });
+    updatePayTotal();
+  }
+  $('#payFor').addEventListener('change', renderPayOpen);
+
+  $('#paySave').addEventListener('click', async () => {
+    const msg = $('#payMsg');
+    msg.className = 'msg';
+    if (!navigator.onLine) { flash(msg, 'Saving needs an internet connection.', false); return; }
+    const sid = $('#payFor').value;
+    if (!sid) { flash(msg, 'Choose a supplier.', false); return; }
+    if (!$('#payOn').value) { flash(msg, 'Enter the date paid.', false); return; }
+    if (!$('#payAccount').value) { flash(msg, 'Choose the account it was paid from.', false); return; }
+    const inputs = [...$$('#payOpenBody input[data-purchase]')].filter(i => Number(i.value) > 0);
+    if (!inputs.length) { flash(msg, 'Enter an amount against at least one purchase.', false); return; }
+    const over = inputs.find(i => Number(i.value) > Number(i.dataset.max) + 0.001);
+    if (over) { flash(msg, 'An amount is more than is outstanding on that purchase.', false); return; }
+    const allocations = inputs.map(i => ({ purchase_id: i.dataset.purchase, amount: round2(Number(i.value)) }));
+    const { error } = await client.rpc('record_supplier_payment', {
+      p_supplier_id: sid,
+      p_paid_on: $('#payOn').value,
+      p_payment_method: $('#payMethod').value,
+      p_account_id: $('#payAccount').value,
+      p_reference: $('#payRef').value,
+      p_notes: $('#payNotes').value,
+      p_allocations: allocations
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    $('#payRef').value = '';
+    $('#payNotes').value = '';
+    flash(msg, 'Payment recorded.', true);
+    await loadSuppliers();
+  });
+
   $('#supShow').addEventListener('click', loadSuppliers);
   $('#purShow').addEventListener('click', renderPurchases);
   $('#purFilterSupplier').addEventListener('change', renderPurchases);
@@ -3649,7 +3814,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const msg = $('#purListMsg');
     if (!purchaseCsv.length) { flash(msg, 'There is nothing to export for this period.', false); return; }
     downloadCsv('supplier-purchases-' + $('#purFrom').value + '-to-' + $('#purTo').value + '.csv',
-      ['Date', 'Supplier', 'Item', 'Quantity', 'Unit', 'Price per unit', 'Total', 'Category', 'Reference'], purchaseCsv);
+      ['Date', 'Supplier', 'Item', 'Quantity', 'Unit', 'Price per unit', 'Total', 'Payment', 'Due', 'Category', 'Reference'], purchaseCsv);
   });
 
   // ---------- Forms ----------
@@ -4698,6 +4863,17 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
             : p.planned_on === today ? 'is due today'
             : 'is due on ' + p.planned_on;
           add('Chick placement for ' + code + ' (' + p.bird_type + ', ' + p.planned_count + ' birds) ' + when + '.');
+        });
+      }
+
+      // Supplier credit: purchases overdue or due within 7 days.
+      const owedSoon = await client.from('v_supplier_outstanding')
+        .select('supplier_name, due_date, outstanding, status')
+        .gt('outstanding', 0).lte('due_date', shiftDate(today, 7)).order('due_date');
+      if (!owedSoon.error) {
+        owedSoon.data.forEach(o => {
+          add('Owed to ' + o.supplier_name + ': ' + money(Number(o.outstanding)) + ' '
+            + (o.status === 'Overdue' ? 'overdue since ' + o.due_date : 'due ' + o.due_date) + '.');
         });
       }
       if (['admin', 'manager'].includes(profile.role)) {
