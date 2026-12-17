@@ -1146,7 +1146,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <h2 style="margin-top:20px">Statement lines not yet matched</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Amount</th></tr></thead>
+        <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Amount</th><th>Match to a payment</th></tr></thead>
         <tbody id="unmatchedStmtBody"></tbody>
       </table>
     </div>
@@ -3193,9 +3193,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   async function loadAccounts() {
     const [bal, lines, pays, used] = await Promise.all([
       client.from('v_account_balance').select('account_id, name, kind, balance').order('name'),
-      client.from('statement_lines').select('txn_date, reference, description, amount')
+      client.from('statement_lines').select('id, account_id, txn_date, reference, description, amount')
         .is('matched_payment_id', null).order('txn_date', { ascending: false }).limit(100),
-      client.from('payments').select('id, payment_date, customer_id, reference, amount')
+      client.from('payments').select('id, account_id, payment_date, customer_id, reference, amount')
         .order('payment_date', { ascending: false }).limit(200),
       client.from('statement_lines').select('matched_payment_id').not('matched_payment_id', 'is', null)
     ]);
@@ -3214,19 +3214,44 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     });
     loadTransfers();
 
+    const taken = new Set(used.data.map(x => x.matched_payment_id));
+    const free = pays.data.filter(p => !taken.has(p.id));
+
     const stmtBody = $('#unmatchedStmtBody');
     stmtBody.innerHTML = '';
-    if (!lines.data.length) emptyRow(stmtBody, 4, 'Every imported line is matched.');
+    if (!lines.data.length) emptyRow(stmtBody, 5, 'Every imported line is matched.');
     lines.data.forEach(l => {
       const tr = document.createElement('tr');
       [l.txn_date, l.reference || '', l.description || '', money(l.amount)].forEach(v => tr.appendChild(cell(v)));
+      const td = document.createElement('td');
+      // Payments on the same account with the same amount that are not matched yet.
+      const candidates = free.filter(p => String(p.account_id) === String(l.account_id)
+        && round2(Number(p.amount)) === round2(Number(l.amount)));
+      if (!candidates.length) {
+        td.appendChild(cell('No unmatched payment of this amount'));
+      } else {
+        const sel = document.createElement('select');
+        sel.add(new Option('Choose payment', ''));
+        candidates.forEach(p => {
+          const cust = finCustomers.find(c => c.id === p.customer_id);
+          sel.add(new Option(p.payment_date + ' ' + (cust ? cust.name : 'No customer') + (p.reference ? ' (' + p.reference + ')' : ''), p.id));
+        });
+        td.appendChild(sel);
+        td.appendChild(button('Match', async () => {
+          if (!sel.value) { flash($('#recMsg'), 'Choose the payment to match.', false); return; }
+          if (!navigator.onLine) { flash($('#recMsg'), 'Matching needs an internet connection.', false); return; }
+          const { error } = await client.from('statement_lines').update({ matched_payment_id: sel.value }).eq('id', l.id);
+          if (error) { flash($('#recMsg'), friendly(error), false); return; }
+          flash($('#recMsg'), 'Line matched.', true);
+          await loadAccounts();
+        }));
+      }
+      tr.appendChild(td);
       stmtBody.appendChild(tr);
     });
 
-    const taken = new Set(used.data.map(x => x.matched_payment_id));
     const payBody = $('#unmatchedPayBody');
     payBody.innerHTML = '';
-    const free = pays.data.filter(p => !taken.has(p.id));
     if (!free.length) emptyRow(payBody, 4, 'Every payment is matched to a statement.');
     free.forEach(p => {
       const cust = finCustomers.find(c => c.id === p.customer_id);
@@ -3321,13 +3346,16 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const taken = new Set(used.data.map(x => x.matched_payment_id));
     const free = pays.data.filter(p => !taken.has(p.id));
     let matched = 0;
+    const ambiguous = [];
     for (const line of lines.data) {
       const hits = free.filter(p => !p.used && round2(Number(p.amount)) === round2(Number(line.amount))
         && Math.abs(daysBetween(p.payment_date, line.txn_date)) <= 3);
-      hits.sort((a, b) =>
-        Number(Boolean(b.reference) && b.reference === line.reference) -
-        Number(Boolean(a.reference) && a.reference === line.reference));
-      const pick = hits[0];
+      // A matching reference settles it. Otherwise only a single candidate is matched.
+      const byRef = hits.filter(p => p.reference && p.reference === line.reference);
+      let pick = null;
+      if (byRef.length === 1) pick = byRef[0];
+      else if (!byRef.length && hits.length === 1) pick = hits[0];
+      else if (hits.length > 1 || byRef.length > 1) { ambiguous.push(line); continue; }
       if (!pick) continue;
       const { error } = await client.from('statement_lines').update({ matched_payment_id: pick.id }).eq('id', line.id);
       if (error) { flash(msg, friendly(error), false); return; }
@@ -3336,8 +3364,14 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     }
     const leftLines = lines.data.length - matched;
     const leftPays = free.filter(p => !p.used).length;
-    flash(msg, matched + ' matched. ' + leftLines + ' money-in statement line(s) and ' +
-      leftPays + ' payment(s) still need checking.', true);
+    let text = matched + ' matched. ' + leftLines + ' money-in statement line(s) and ' +
+      leftPays + ' payment(s) still need checking.';
+    if (ambiguous.length) {
+      const list = ambiguous.slice(0, 10).map(l => l.txn_date + ' ' + money(Number(l.amount))).join('; ');
+      text += ' ' + ambiguous.length + ' line(s) match more than one payment and were NOT matched, so please match them by hand: '
+        + list + (ambiguous.length > 10 ? ' and ' + (ambiguous.length - 10) + ' more' : '') + '.';
+    }
+    flash(msg, text, ambiguous.length === 0);
     await loadAccounts();
   });
 
