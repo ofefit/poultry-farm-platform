@@ -86,6 +86,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="report" aria-selected="false" data-manager-only class="hidden">Monthly report</button>
     <button role="tab" data-tab="count" aria-selected="false">Stock count</button>
     <button role="tab" data-tab="broilers" aria-selected="false">Broilers</button>
+    <button role="tab" data-tab="layers" aria-selected="false">Layer weights</button>
     <button role="tab" data-tab="feed" aria-selected="false" data-manager-only class="hidden">Feed store</button>
     <button role="tab" data-tab="flocks" aria-selected="false" data-manager-only class="hidden">Flocks</button>
     <button role="tab" data-tab="handlers" aria-selected="false" data-manager-only class="hidden">Handlers</button>
@@ -814,6 +815,56 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <table>
         <thead><tr><th>Date</th><th>Flock</th><th>Age (days)</th><th>Birds weighed</th><th>Average weight (g)</th><th>Birds alive (est.)</th><th>Feed to date (kg)</th><th>Live weight gained (kg)</th><th>Feed conversion</th></tr></thead>
         <tbody id="weighBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Layer weights and egg weights, weekly. Every staff member records; progress report below. -->
+  <section class="card hidden" data-panel="layers">
+    <h2>Layer weights and egg weights</h2>
+    <p class="muted">Once a week, weigh a sample of hens and a sample of eggs for each layer flock. Enter how many you weighed and their total weight.</p>
+
+    <h2 style="margin-top:12px">Hen weighing</h2>
+    <form id="layerWeighForm">
+      <div class="grid">
+        <label>Date weighed<input type="date" name="weighed_on" required></label>
+        <label>Flock<select name="flock_id" class="layerFlockSelect" id="layerWeighFlock" required></select></label>
+        <label>Hens weighed<input type="number" min="1" step="1" name="birds_sampled" required inputmode="numeric"></label>
+        <label>Total weight of the hens weighed (kg)<input type="number" min="0.001" step="0.001" name="sample_kg" required inputmode="decimal"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <p class="muted" id="layerWeighAge">Pick the date and flock to see the age of the flock at weighing.</p>
+      <div class="actions"><button class="btn" type="submit">Save hen weighing</button></div>
+      <div class="msg" id="layerWeighMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Egg weighing</h2>
+    <form id="eggWeighForm">
+      <div class="grid">
+        <label>Date weighed<input type="date" name="weighed_on" required></label>
+        <label>Flock<select name="flock_id" class="layerFlockSelect" id="eggWeighFlock" required></select></label>
+        <label>Eggs weighed<input type="number" min="1" step="1" name="eggs_sampled" required inputmode="numeric"></label>
+        <label>Total weight of the eggs weighed (grams)<input type="number" min="0.01" step="0.01" name="sample_grams" required inputmode="decimal"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <p class="muted" id="eggWeighAge">Pick the date and flock to see the age of the flock at weighing.</p>
+      <div class="actions"><button class="btn" type="submit">Save egg weighing</button></div>
+      <div class="msg" id="eggWeighMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Weekly progress</h2>
+    <p class="muted">Each row is a weighing week for one flock. The change columns compare with the previous weighing of the same kind. Lay % is eggs collected in the 7 days, divided by hens alive for those 7 days.</p>
+    <div class="grid">
+      <label>Flock<select id="layerReportFlock"></select></label>
+    </div>
+    <div class="actions">
+      <button class="btn secondary" type="button" id="layerReportExport">Export CSV</button>
+    </div>
+    <div class="msg" id="layerReportMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Week ending</th><th>Flock</th><th>Age (days)</th><th>Average hen weight (g)</th><th>Change (g)</th><th>Average egg weight (g)</th><th>Change (g)</th><th>Eggs collected (7 days)</th><th>Hens alive (est.)</th><th>Lay %</th></tr></thead>
+        <tbody id="layerProgBody"></tbody>
       </table>
     </div>
   </section>
@@ -4802,6 +4853,178 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadBroilers();
   });
 
+  // ---------- Layer weights, egg weights and weekly progress ----------
+  let layerFlocks = [];
+  let layerProgressCsv = [];
+
+  async function loadLayers() {
+    const msg = $('#layerReportMsg');
+    ['#layerWeighForm', '#eggWeighForm'].forEach(f => { const d = $(f + ' input[name="weighed_on"]'); d.value ||= todayISO(); });
+    if (!navigator.onLine) { flash(msg, 'Layer weights need an internet connection to show.', false); return; }
+    try {
+      const flocks = await client.from('flocks').select('id, code, placed_on, placed_count')
+        .eq('bird_type', 'layer').order('placed_on', { ascending: false });
+      if (flocks.error) throw flocks.error;
+      layerFlocks = flocks.data;
+      $$('.layerFlockSelect').forEach(sel => {
+        const keep = sel.value;
+        sel.innerHTML = '';
+        sel.add(new Option('Select flock', ''));
+        layerFlocks.forEach(f => sel.add(new Option(f.code + ' (placed ' + f.placed_on + ')', f.id)));
+        sel.value = keep;
+      });
+      const rsel = $('#layerReportFlock');
+      const keepR = rsel.value;
+      rsel.innerHTML = '';
+      rsel.add(new Option('All layer flocks', ''));
+      layerFlocks.forEach(f => rsel.add(new Option(f.code, f.id)));
+      rsel.value = keepR;
+      await loadLayerProgress();
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  async function loadLayerProgress() {
+    const body = $('#layerProgBody');
+    const msg = $('#layerReportMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    const chosen = $('#layerReportFlock').value;
+    const flocks = layerFlocks.filter(f => !chosen || f.id === chosen);
+    if (!flocks.length) { layerProgressCsv = []; emptyRow(body, 10, 'No layer flocks yet.'); return; }
+    if (!navigator.onLine) { flash(msg, 'The progress report needs an internet connection.', false); return; }
+    const ids = flocks.map(f => f.id);
+    try {
+      const [hens, eggW, eggs, deaths, removals] = await Promise.all([
+        fetchAll(() => client.from('layer_weighings').select('flock_id, weighed_on, age_days, birds_sampled, sample_kg').in('flock_id', ids).order('weighed_on')),
+        fetchAll(() => client.from('egg_weighings').select('flock_id, weighed_on, age_days, eggs_sampled, sample_grams').in('flock_id', ids).order('weighed_on')),
+        fetchAll(() => client.from('egg_collections').select('record_date, flock_id, total_eggs').in('flock_id', ids)),
+        fetchAll(() => client.from('mortality').select('record_date, flock_id, deaths').in('flock_id', ids)),
+        fetchAll(() => client.from('flock_removals').select('removed_on, flock_id, birds').in('flock_id', ids))
+      ]);
+
+      const rows = [];
+      flocks.forEach(f => {
+        const h = hens.filter(x => x.flock_id === f.id);
+        const e = eggW.filter(x => x.flock_id === f.id);
+        const dates = [...new Set([...h.map(x => x.weighed_on), ...e.map(x => x.weighed_on)])].sort();
+        let prevHen = null;
+        let prevEgg = null;
+        dates.forEach(d => {
+          const hs = h.filter(x => x.weighed_on === d);
+          const es = e.filter(x => x.weighed_on === d);
+          const hensN = sumOf(hs, 'birds_sampled');
+          const avgHen = hensN ? sumOf(hs, 'sample_kg') / hensN * 1000 : null;
+          const eggsN = sumOf(es, 'eggs_sampled');
+          const avgEgg = eggsN ? sumOf(es, 'sample_grams') / eggsN : null;
+          const stored = [...hs, ...es].find(x => x.age_days != null);
+          const age = stored ? stored.age_days : ageInDays(f.placed_on, d);
+          const dead = sumOf(deaths.filter(x => x.flock_id === f.id && x.record_date <= d), 'deaths');
+          const removed = sumOf(removals.filter(x => x.flock_id === f.id && x.removed_on <= d), 'birds');
+          const alive = f.placed_count - dead - removed;
+          const weekStart = shiftDate(d, -6);
+          const collected = sumOf(eggs.filter(x => x.flock_id === f.id && x.record_date >= weekStart && x.record_date <= d), 'total_eggs');
+          const layPct = alive > 0 ? collected / (7 * alive) * 100 : null;
+          const henChange = avgHen !== null && prevHen !== null ? avgHen - prevHen : null;
+          const eggChange = avgEgg !== null && prevEgg !== null ? avgEgg - prevEgg : null;
+          if (avgHen !== null) prevHen = avgHen;
+          if (avgEgg !== null) prevEgg = avgEgg;
+          rows.push({
+            values: [d, f.code, age,
+              avgHen === null ? null : Math.round(avgHen * 10) / 10,
+              henChange === null ? null : Math.round(henChange * 10) / 10,
+              avgEgg === null ? null : Math.round(avgEgg * 10) / 10,
+              eggChange === null ? null : Math.round(eggChange * 10) / 10,
+              collected, alive,
+              layPct === null ? null : Math.round(layPct * 10) / 10]
+          });
+        });
+      });
+
+      layerProgressCsv = rows.map(r => r.values.map(v => v === null ? '' : v));
+      if (!rows.length) { emptyRow(body, 10, 'No weighings recorded yet.'); return; }
+      rows.forEach(r => {
+        const tr = document.createElement('tr');
+        r.values.forEach((v, i) => {
+          let text = v === null ? '—' : v;
+          if ((i === 4 || i === 6) && v !== null && v > 0) text = '+' + v;
+          tr.appendChild(cell(text));
+        });
+        body.appendChild(tr);
+      });
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  function updateAgeHint(flockSel, dateSel, outSel) {
+    const f = layerFlocks.find(x => x.id === $(flockSel).value);
+    const date = $(dateSel).value;
+    const out = $(outSel);
+    if (!f || !date) { out.textContent = 'Pick the date and flock to see the age of the flock at weighing.'; return; }
+    const days = ageInDays(f.placed_on, date);
+    if (days < 0) { out.textContent = 'The weighing date is before this flock was placed. Check the date.'; return; }
+    out.textContent = 'Flock will be ' + days + ' days old at this weighing (placed ' + f.placed_on + ').';
+  }
+  $('#layerWeighFlock').addEventListener('change', () => updateAgeHint('#layerWeighFlock', '#layerWeighForm input[name="weighed_on"]', '#layerWeighAge'));
+  $('#layerWeighForm input[name="weighed_on"]').addEventListener('change', () => updateAgeHint('#layerWeighFlock', '#layerWeighForm input[name="weighed_on"]', '#layerWeighAge'));
+  $('#eggWeighFlock').addEventListener('change', () => updateAgeHint('#eggWeighFlock', '#eggWeighForm input[name="weighed_on"]', '#eggWeighAge'));
+  $('#eggWeighForm input[name="weighed_on"]').addEventListener('change', () => updateAgeHint('#eggWeighFlock', '#eggWeighForm input[name="weighed_on"]', '#eggWeighAge'));
+
+  $('#layerReportFlock').addEventListener('change', loadLayerProgress);
+
+  $('#layerReportExport').addEventListener('click', () => {
+    const msg = $('#layerReportMsg');
+    if (!layerProgressCsv.length) { flash(msg, 'There is nothing to export yet.', false); return; }
+    downloadCsv('layer-progress-' + todayISO() + '.csv',
+      ['Week ending', 'Flock', 'Age (days)', 'Average hen weight (g)', 'Hen weight change (g)',
+       'Average egg weight (g)', 'Egg weight change (g)', 'Eggs collected (7 days)', 'Hens alive (est.)', 'Lay %'],
+      layerProgressCsv);
+  });
+
+  $('#layerWeighForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#layerWeighMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording weighings needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('layer_weighings').insert({
+      flock_id: v.flock_id,
+      weighed_on: v.weighed_on,
+      birds_sampled: Number(v.birds_sampled),
+      sample_kg: Number(v.sample_kg),
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    $('input[name="birds_sampled"]', form).value = '';
+    $('input[name="sample_kg"]', form).value = '';
+    $('input[name="notes"]', form).value = '';
+    flash(msg, 'Hen weighing saved.', true);
+    await loadLayerProgress();
+  });
+
+  $('#eggWeighForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#eggWeighMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording weighings needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('egg_weighings').insert({
+      flock_id: v.flock_id,
+      weighed_on: v.weighed_on,
+      eggs_sampled: Number(v.eggs_sampled),
+      sample_grams: Number(v.sample_grams),
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    $('input[name="eggs_sampled"]', form).value = '';
+    $('input[name="sample_grams"]', form).value = '';
+    $('input[name="notes"]', form).value = '';
+    flash(msg, 'Egg weighing saved.', true);
+    await loadLayerProgress();
+  });
+
   // ---------- Vaccine programme (Medicine list tab) ----------
   async function loadProgramme() {
     const body = $('#progBody');
@@ -4879,6 +5102,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'users') loadStaff();
       if (tab === 'count') loadCountTab();
       if (tab === 'broilers') loadBroilers();
+      if (tab === 'layers') loadLayers();
       if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
     });
