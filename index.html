@@ -100,6 +100,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
     <button role="tab" data-tab="prices" aria-selected="false" data-finance-only class="hidden">Prices</button>
     <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
+    <button role="tab" data-tab="suppliers" aria-selected="false" data-finance-only class="hidden">Suppliers</button>
     <button role="tab" data-tab="users" aria-selected="false" data-admin-only class="hidden">Users</button>
   </nav>
 
@@ -1078,6 +1079,90 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <table>
         <thead><tr><th>Date</th><th>Category</th><th>Cost centre</th><th>Description</th><th>Supplier</th><th>Paid from</th><th>Amount</th></tr></thead>
         <tbody id="expBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Suppliers: contact details, and every item bought from them with price and date -->
+  <section class="card hidden" data-panel="suppliers" data-finance-only>
+    <div data-money-write>
+      <h2 id="supHeading">Add a supplier</h2>
+      <form id="supForm">
+        <div class="grid">
+          <label>Supplier name<input type="text" name="name" required></label>
+          <label>Contact person<input type="text" name="contact_person"></label>
+          <label>Phone<input type="tel" name="phone" inputmode="tel"></label>
+          <label>Address<input type="text" name="address"></label>
+          <label class="full">What they supply<input type="text" name="supplies" placeholder="Maize, soybean meal, day-old chicks, vaccines ..."></label>
+          <label class="full">Notes<input type="text" name="notes"></label>
+        </div>
+        <div class="actions">
+          <button class="btn" type="submit" id="supSubmit">Save supplier</button>
+          <button class="btn secondary hidden" type="button" id="supCancel">Cancel edit</button>
+        </div>
+        <div class="msg" id="supMsg"></div>
+      </form>
+    </div>
+
+    <h2 style="margin-top:20px">Suppliers</h2>
+    <p class="muted">Purchases are for the period set below. Totals include only the purchases in that period.</p>
+    <div class="grid">
+      <label>From<input type="date" id="supFrom"></label>
+      <label>To<input type="date" id="supTo"></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="supShow">Show</button></div>
+    <div class="msg" id="supListMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Supplier</th><th>Contact</th><th>Phone</th><th>Supplies</th><th>Purchases</th><th>Total bought</th><th>Last purchase</th><th></th></tr></thead>
+        <tbody id="supBody"></tbody>
+      </table>
+    </div>
+
+    <div data-money-write>
+      <h2 style="margin-top:20px">Record a purchase</h2>
+      <form id="purForm">
+        <div class="grid">
+          <label>Supplier<select name="supplier_id" class="supplierSelect" required></select></label>
+          <label>Date bought<input type="date" name="purchased_on" required></label>
+          <label>Item bought<input type="text" name="item_description" placeholder="Maize, 50 kg bag" required></label>
+          <label>Category<select name="category" required>
+            <option value="Feed">Feed</option><option value="Chicks">Chicks</option>
+            <option value="Medicine and vaccines">Medicine and vaccines</option><option value="Packaging">Packaging</option>
+            <option value="Equipment and repairs">Equipment and repairs</option><option value="Fuel and transport">Fuel and transport</option>
+            <option value="Utilities">Utilities</option><option value="Other">Other</option>
+          </select></label>
+          <label>Cost centre<select name="cost_centre" required>
+            <option value="shared">Shared</option><option value="layer">Layers</option><option value="broiler">Broilers</option>
+          </select></label>
+          <label>Quantity<input type="number" min="0.01" step="0.01" name="quantity" required inputmode="decimal"></label>
+          <label>Unit<input type="text" name="unit" placeholder="bag, crate, kg, litre, piece" required></label>
+          <label>Price per unit (GH₵)<input type="number" min="0" step="0.01" name="unit_price" required inputmode="decimal"></label>
+          <label>Paid from<select name="account_id" class="accountSelect"></select></label>
+          <label>Invoice or receipt number<input type="text" name="reference"></label>
+          <label class="full">Notes<input type="text" name="notes"></label>
+        </div>
+        <p class="muted" id="purTotal">Total: —</p>
+        <div class="actions"><button class="btn" type="submit">Save purchase</button></div>
+        <div class="msg" id="purMsg"></div>
+      </form>
+    </div>
+
+    <h2 style="margin-top:20px">Purchases</h2>
+    <div class="grid">
+      <label>Supplier<select id="purFilterSupplier"></select></label>
+      <label>From<input type="date" id="purFrom"></label>
+      <label>To<input type="date" id="purTo"></label>
+    </div>
+    <div class="actions">
+      <button class="btn" type="button" id="purShow">Show</button>
+      <button class="btn secondary" type="button" id="purExport">Export CSV</button>
+    </div>
+    <div class="msg" id="purListMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Supplier</th><th>Item</th><th>Quantity</th><th>Unit</th><th>Price per unit</th><th>Total</th><th>Category</th><th>Reference</th></tr></thead>
+        <tbody id="purBody"></tbody>
       </table>
     </div>
   </section>
@@ -3389,6 +3474,184 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadAccounts();
   });
 
+  // ---------- Suppliers and purchases ----------
+  let supplierList = [];
+  let allPurchases = [];
+  let purchaseCsv = [];
+
+  async function loadSuppliers() {
+    const body = $('#supBody');
+    const msg = $('#supListMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    if (!$('#supFrom').value) $('#supFrom').value = todayISO().slice(0, 8) + '01';
+    if (!$('#supTo').value) $('#supTo').value = todayISO();
+    $('#purForm input[name="purchased_on"]').value ||= todayISO();
+    $('#purFrom').value ||= $('#supFrom').value;
+    $('#purTo').value ||= $('#supTo').value;
+    if (!navigator.onLine) { flash(msg, 'Suppliers need an internet connection to show.', false); return; }
+    try {
+      const [sup, purs] = await Promise.all([
+        client.from('suppliers').select('id, name, contact_person, phone, address, supplies, notes, active').order('name'),
+        fetchAll(() => client.from('supplier_purchases')
+          .select('id, supplier_id, purchased_on, category, item_description, quantity, unit, unit_price, total_cost, reference')
+          .order('purchased_on', { ascending: false }))
+      ]);
+      if (sup.error) throw sup.error;
+      supplierList = sup.data;
+      allPurchases = purs;
+
+      const fsel = $('#purFilterSupplier');
+      const keepF = fsel.value;
+      fsel.innerHTML = '';
+      fsel.add(new Option('All suppliers', ''));
+      supplierList.forEach(s => fsel.add(new Option(s.name, s.id)));
+      fsel.value = keepF;
+
+      const from = $('#supFrom').value;
+      const to = $('#supTo').value;
+      if (!supplierList.length) emptyRow(body, 8, 'No suppliers yet. Add one above.');
+      supplierList.forEach(s => {
+        const mine = allPurchases.filter(p => p.supplier_id === s.id);
+        const period = mine.filter(p => p.purchased_on >= from && p.purchased_on <= to);
+        const last = mine.length ? mine[0].purchased_on : '';
+        const tr = document.createElement('tr');
+        [s.name + (s.active ? '' : ' (inactive)'), s.contact_person || '', s.phone || '', s.supplies || '',
+          period.length, money(round2(sumOf(period, 'total_cost'))), last]
+          .forEach(v => tr.appendChild(cell(v)));
+        const td = document.createElement('td');
+        td.appendChild(button('Edit', () => startEditSupplier(s)));
+        tr.appendChild(td);
+        body.appendChild(tr);
+      });
+      renderPurchases();
+      await loadMoneyRefs();
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+
+  function renderPurchases() {
+    const body = $('#purBody');
+    const msg = $('#purListMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    const supId = $('#purFilterSupplier').value;
+    const from = $('#purFrom').value;
+    const to = $('#purTo').value;
+    const rows = allPurchases.filter(p =>
+      (!supId || p.supplier_id === supId) && (!from || p.purchased_on >= from) && (!to || p.purchased_on <= to));
+    const nameOf = (id) => { const s = supplierList.find(x => x.id === id); return s ? s.name : '?'; };
+    purchaseCsv = rows.map(p => [p.purchased_on, nameOf(p.supplier_id), p.item_description, p.quantity, p.unit,
+      p.unit_price, p.total_cost, p.category, p.reference || '']);
+    if (!rows.length) { emptyRow(body, 9, 'No purchases in this period.'); return; }
+    rows.forEach(p => {
+      const tr = document.createElement('tr');
+      [p.purchased_on, nameOf(p.supplier_id), p.item_description, p.quantity, p.unit,
+        money(Number(p.unit_price)), money(Number(p.total_cost)), p.category, p.reference || '']
+        .forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+    msg.textContent = rows.length + ' purchase(s), total ' + money(round2(sumOf(rows, 'total_cost'))) + '.';
+  }
+
+  function startEditSupplier(s) {
+    const form = $('#supForm');
+    form.reset();
+    form.elements.name.value = s.name || '';
+    form.elements.contact_person.value = s.contact_person || '';
+    form.elements.phone.value = s.phone || '';
+    form.elements.address.value = s.address || '';
+    form.elements.supplies.value = s.supplies || '';
+    form.elements.notes.value = s.notes || '';
+    form.dataset.editId = s.id;
+    $('#supHeading').textContent = 'Edit supplier';
+    $('#supSubmit').textContent = 'Save changes';
+    $('#supCancel').classList.remove('hidden');
+    $('#supMsg').textContent = '';
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetSupForm() {
+    const form = $('#supForm');
+    form.reset();
+    delete form.dataset.editId;
+    $('#supHeading').textContent = 'Add a supplier';
+    $('#supSubmit').textContent = 'Save supplier';
+    $('#supCancel').classList.add('hidden');
+  }
+
+  $('#supCancel').addEventListener('click', () => { resetSupForm(); $('#supMsg').textContent = ''; });
+
+  $('#supForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#supMsg');
+    if (!navigator.onLine) { flash(msg, 'Saving needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const fields = {
+      name: v.name, contact_person: v.contact_person || null, phone: v.phone || null,
+      address: v.address || null, supplies: v.supplies || null, notes: v.notes || null
+    };
+    const editId = form.dataset.editId;
+    const { error } = editId
+      ? await client.from('suppliers').update(fields).eq('id', editId)
+      : await client.from('suppliers').insert(fields);
+    if (error) { flash(msg, friendly(error), false); return; }
+    resetSupForm();
+    flash(msg, editId ? 'Supplier updated.' : 'Supplier saved.', true);
+    await loadSuppliers();
+  });
+
+  // Total for the purchase, shown as the quantity and price are typed
+  function updatePurTotal() {
+    const f = $('#purForm');
+    const q = Number(f.elements.quantity.value);
+    const p = Number(f.elements.unit_price.value);
+    $('#purTotal').textContent = 'Total: ' + (q > 0 && p >= 0 && f.elements.unit_price.value !== ''
+      ? money(round2(q * p)) : '—');
+  }
+  $('#purForm').elements.quantity.addEventListener('input', updatePurTotal);
+  $('#purForm').elements.unit_price.addEventListener('input', updatePurTotal);
+
+  $('#purForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#purMsg');
+    if (!navigator.onLine) { flash(msg, 'Saving needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('supplier_purchases').insert({
+      supplier_id: v.supplier_id,
+      purchased_on: v.purchased_on,
+      item_description: v.item_description,
+      category: v.category,
+      cost_centre: v.cost_centre,
+      quantity: Number(v.quantity),
+      unit: v.unit,
+      unit_price: Number(v.unit_price),
+      account_id: v.account_id || null,
+      reference: v.reference || null,
+      notes: v.notes || null
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    // Keep the supplier, date, category and paying account for the next entry
+    ['item_description', 'quantity', 'unit', 'unit_price', 'reference', 'notes'].forEach(n => { form.elements[n].value = ''; });
+    updatePurTotal();
+    flash(msg, 'Purchase saved.', true);
+    await loadSuppliers();
+  });
+
+  $('#supShow').addEventListener('click', loadSuppliers);
+  $('#purShow').addEventListener('click', renderPurchases);
+  $('#purFilterSupplier').addEventListener('change', renderPurchases);
+
+  $('#purExport').addEventListener('click', () => {
+    const msg = $('#purListMsg');
+    if (!purchaseCsv.length) { flash(msg, 'There is nothing to export for this period.', false); return; }
+    downloadCsv('supplier-purchases-' + $('#purFrom').value + '-to-' + $('#purTo').value + '.csv',
+      ['Date', 'Supplier', 'Item', 'Quantity', 'Unit', 'Price per unit', 'Total', 'Category', 'Reference'], purchaseCsv);
+  });
+
   // ---------- Forms ----------
   const tableFor = {
     daily: 'daily_checks',
@@ -4489,7 +4752,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     if (!navigator.onLine) { note(body, 'Offline. Money needs an internet connection.'); return; }
 
     try {
-      const [expenses, feed, eggs, lines, flocks, ingBuys] = await Promise.all([
+      const [expenses, feed, eggs, lines, flocks, ingBuys, supPurs] = await Promise.all([
         fetchAll(() => client.from('expenses')
           .select('id, expense_date, category, cost_centre, description, amount, suppliers(name), accounts(name)')
           .gte('expense_date', from).lte('expense_date', to).order('expense_date', { ascending: false })),
@@ -4500,6 +4763,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         fetchAll(() => client.from('invoice_lines').select('quantity, products(kind), invoices(invoice_date, status)')),
         client.from('flocks').select('bird_type, placed_count').eq('status', 'active'),
         fetchAll(() => client.from('ingredient_purchases').select('purchased_on, total_cost')
+          .gte('purchased_on', from).lte('purchased_on', to)),
+        fetchAll(() => client.from('supplier_purchases').select('purchased_on, category, cost_centre, total_cost')
           .gte('purchased_on', from).lte('purchased_on', to))
       ]);
       if (flocks.error) throw flocks.error;
@@ -4510,6 +4775,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         .forEach(f => costs.push({ category: 'Feed (bought)', cc: 'shared', amount: Number(f.total_cost) }));
       ingBuys.filter(p => p.total_cost !== null)
         .forEach(p => costs.push({ category: 'Feed ingredients', cc: 'shared', amount: Number(p.total_cost) }));
+      // Purchases from suppliers, in the category and cost centre they were recorded with.
+      supPurs.forEach(p => costs.push({ category: p.category, cc: p.cost_centre, amount: Number(p.total_cost) }));
 
       const birdsOf = (type) => flocks.data.filter(f => f.bird_type === type)
         .reduce((s, f) => s + Number(f.placed_count || 0), 0);
@@ -4655,13 +4922,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
       if (!isFin) return;
 
-      const [lines, payments, feed, expenses, ingBuys] = await Promise.all([
+      const [lines, payments, feed, expenses, ingBuys, supPurs] = await Promise.all([
         fetchAll(() => client.from('invoice_lines').select('quantity, line_total, products(kind), invoices(invoice_date, status)')),
         fetchAll(() => client.from('payments').select('payment_date, amount').gte('payment_date', from).lte('payment_date', to)),
         fetchAll(() => client.from('feed_purchases').select('purchased_on, total_cost').gte('purchased_on', from).lte('purchased_on', to)),
         fetchAll(() => client.from('expenses').select('expense_date, category, cost_centre, amount')
           .gte('expense_date', from).lte('expense_date', to)),
         fetchAll(() => client.from('ingredient_purchases').select('purchased_on, total_cost')
+          .gte('purchased_on', from).lte('purchased_on', to)),
+        fetchAll(() => client.from('supplier_purchases').select('purchased_on, category, cost_centre, total_cost')
           .gte('purchased_on', from).lte('purchased_on', to))
       ]);
 
@@ -4689,6 +4958,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         .forEach(f => costs.push({ category: 'Feed (bought)', cc: 'shared', amount: Number(f.total_cost) }));
       ingBuys.filter(p => p.total_cost !== null)
         .forEach(p => costs.push({ category: 'Feed ingredients', cc: 'shared', amount: Number(p.total_cost) }));
+      supPurs.forEach(p => costs.push({ category: p.category, cc: p.cost_centre, amount: Number(p.total_cost) }));
       const birdsOf = (type) => flocks.data.filter(f => f.bird_type === type)
         .reduce((s, f) => s + Number(f.placed_count || 0), 0);
       const layerBirds = birdsOf('layer');
@@ -5292,6 +5562,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'count') loadCountTab();
       if (tab === 'broilers') loadBroilers();
       if (tab === 'layers') loadLayers();
+      if (tab === 'suppliers') loadSuppliers();
       if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
     });
