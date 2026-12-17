@@ -101,6 +101,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <button role="tab" data-tab="prices" aria-selected="false" data-finance-only class="hidden">Prices</button>
     <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
     <button role="tab" data-tab="suppliers" aria-selected="false" data-finance-only class="hidden">Suppliers</button>
+    <button role="tab" data-tab="due" aria-selected="false" data-finance-only class="hidden">Payments due</button>
     <button role="tab" data-tab="users" aria-selected="false" data-admin-only class="hidden">Users</button>
   </nav>
 
@@ -1207,6 +1208,26 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <table>
         <thead><tr><th>Date</th><th>Supplier</th><th>Item</th><th>Quantity</th><th>Unit</th><th>Price per unit</th><th>Total</th><th>Payment</th><th>Due</th><th>Category</th><th>Reference</th></tr></thead>
         <tbody id="purBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Payments due: supplier credit that is overdue or due within the chosen number of days -->
+  <section class="card hidden" data-panel="due" data-finance-only>
+    <h2>Payments due</h2>
+    <p class="muted">Credit purchases that are overdue, or fall due within the days you choose. Pay opens the supplier's payment screen.</p>
+    <div class="grid">
+      <label>Show payments due within<select id="dueDays">
+        <option value="7">7 days</option><option value="10" selected>10 days</option>
+        <option value="14">14 days</option><option value="30">30 days</option>
+      </select></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="dueShow">Show</button></div>
+    <div class="msg" id="dueMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Due</th><th>Time left</th><th>Supplier</th><th>Phone</th><th>Item</th><th>Outstanding</th><th>Status</th><th></th></tr></thead>
+        <tbody id="dueBody"></tbody>
       </table>
     </div>
   </section>
@@ -3555,6 +3576,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       psel.add(new Option('Choose supplier', ''));
       supplierList.filter(s => s.active).forEach(s => psel.add(new Option(s.name, s.id)));
       psel.value = keepP;
+      if (pendingPaySupplier) { psel.value = pendingPaySupplier; pendingPaySupplier = null; }
       $('#payOn').value ||= todayISO();
       renderOwed();
       renderPayOpen();
@@ -3776,6 +3798,56 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     updatePayTotal();
   }
   $('#payFor').addEventListener('change', renderPayOpen);
+
+  // Opens the Suppliers tab with this supplier chosen for payment.
+  let pendingPaySupplier = null;
+  function openPayment(supplierId) {
+    pendingPaySupplier = supplierId;
+    $('nav.tabs button[data-tab="suppliers"]').click();
+    $('#payFor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // Payments due: credit purchases overdue or due within the chosen number of days.
+  async function loadPaymentsDue() {
+    const body = $('#dueBody');
+    const msg = $('#dueMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    const days = Number($('#dueDays').value) || 10;
+    const today = todayISO();
+    if (!navigator.onLine) { flash(msg, 'Payments due needs an internet connection.', false); return; }
+    try {
+      const [owedRows, sup] = await Promise.all([
+        client.from('v_supplier_outstanding')
+          .select('purchase_id, supplier_id, supplier_name, due_date, item_description, outstanding, status')
+          .gt('outstanding', 0).lte('due_date', shiftDate(today, days)).order('due_date'),
+        client.from('suppliers').select('id, phone')
+      ]);
+      if (owedRows.error) throw owedRows.error;
+      if (sup.error) throw sup.error;
+      const phoneOf = (id) => { const s = sup.data.find(x => x.id === id); return s && s.phone ? s.phone : ''; };
+      const rows = owedRows.data;
+      if (!rows.length) { emptyRow(body, 8, 'Nothing overdue or due in the next ' + days + ' days.'); return; }
+      rows.forEach(o => {
+        const left = ageInDays(today, o.due_date);   // days until due; negative means overdue
+        const timeText = left < 0 ? Math.abs(left) + ' days overdue' : left === 0 ? 'Due today' : 'In ' + left + ' days';
+        const tr = document.createElement('tr');
+        [o.due_date, timeText, o.supplier_name, phoneOf(o.supplier_id), o.item_description,
+          money(Number(o.outstanding)), o.status].forEach(v => tr.appendChild(cell(v)));
+        const td = document.createElement('td');
+        td.appendChild(button('Pay', () => openPayment(o.supplier_id)));
+        tr.appendChild(td);
+        body.appendChild(tr);
+      });
+      const overdue = rows.filter(o => ageInDays(today, o.due_date) < 0).reduce((s, o) => s + Number(o.outstanding), 0);
+      const total = rows.reduce((s, o) => s + Number(o.outstanding), 0);
+      msg.textContent = 'Due in the next ' + days + ' days, including overdue: ' + money(round2(total))
+        + '. Of which overdue: ' + money(round2(overdue)) + '.';
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+  $('#dueShow').addEventListener('click', loadPaymentsDue);
 
   $('#paySave').addEventListener('click', async () => {
     const msg = $('#payMsg');
@@ -4866,10 +4938,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         });
       }
 
-      // Supplier credit: purchases overdue or due within 7 days.
+      // Supplier credit: purchases overdue or due within 10 days.
       const owedSoon = await client.from('v_supplier_outstanding')
         .select('supplier_name, due_date, outstanding, status')
-        .gt('outstanding', 0).lte('due_date', shiftDate(today, 7)).order('due_date');
+        .gt('outstanding', 0).lte('due_date', shiftDate(today, 10)).order('due_date');
       if (!owedSoon.error) {
         owedSoon.data.forEach(o => {
           add('Owed to ' + o.supplier_name + ': ' + money(Number(o.outstanding)) + ' '
@@ -5739,6 +5811,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'broilers') loadBroilers();
       if (tab === 'layers') loadLayers();
       if (tab === 'suppliers') loadSuppliers();
+      if (tab === 'due') loadPaymentsDue();
       if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
     });
