@@ -124,6 +124,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
         <button role="tab" data-tab="suppliers" aria-selected="false" data-finance-only class="hidden">Suppliers</button>
         <button role="tab" data-tab="due" aria-selected="false" data-finance-only class="hidden">Payments due</button>
+        <button role="tab" data-tab="cdue" aria-selected="false" data-finance-only class="hidden">Customers due</button>
         <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
       </div>
     </div>
@@ -1338,6 +1339,25 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <table>
         <thead><tr><th>Due</th><th>Time left</th><th>Supplier</th><th>Phone</th><th>Item</th><th>Outstanding</th><th>Status</th><th></th></tr></thead>
         <tbody id="dueBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card hidden" data-panel="cdue" data-finance-only>
+    <h2>Customers due</h2>
+    <p class="muted">Customer invoices that are overdue, or fall due within the days you choose. Click an invoice number to open it.</p>
+    <div class="grid">
+      <label>Show invoices due within<select id="cdueDays">
+        <option value="7">7 days</option><option value="10" selected>10 days</option>
+        <option value="14">14 days</option><option value="30">30 days</option>
+      </select></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="cdueShow">Show</button></div>
+    <div class="msg" id="cdueMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Due</th><th>Time left</th><th>Invoice</th><th>Customer</th><th>Phone</th><th>Balance</th></tr></thead>
+        <tbody id="cdueBody"></tbody>
       </table>
     </div>
   </section>
@@ -4155,6 +4175,54 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
   $('#dueShow').addEventListener('click', loadPaymentsDue);
 
+  // ---------- Customers due: customer invoices overdue or due soon ----------
+  const CUSTOMERS_DUE_RETURN = {
+    label: 'Customers due',
+    go: () => {
+      $('nav.tabs button[data-tab="cdue"]').click();
+      loadCustomersDue();
+    }
+  };
+
+  async function loadCustomersDue() {
+    const body = $('#cdueBody');
+    const msg = $('#cdueMsg');
+    body.innerHTML = '';
+    msg.className = 'msg';
+    const days = Number($('#cdueDays').value) || 10;
+    const today = todayISO();
+    if (!navigator.onLine) { flash(msg, 'Customers due needs an internet connection.', false); return; }
+    try {
+      const { data, error } = await client.from('v_invoice_balance')
+        .select('invoice_id, invoice_no, customer_id, invoice_date, due_date, balance')
+        .eq('status', 'open').gt('balance', 0)
+        .lte('due_date', shiftDate(today, days)).order('due_date');
+      if (error) throw error;
+      if (!data.length) { emptyRow(body, 6, 'No customer invoices overdue or due in the next ' + days + ' days.'); return; }
+      let overdue = 0, total = 0;
+      data.forEach(r => {
+        const cust = finCustomers.find(c => c.id === r.customer_id);
+        const left = ageInDays(today, r.due_date);   // days until due; negative means overdue
+        const timeText = left < 0 ? Math.abs(left) + ' days overdue' : left === 0 ? 'Due today' : 'In ' + left + ' days';
+        const tr = document.createElement('tr');
+        tr.appendChild(cell(r.due_date));
+        tr.appendChild(cell(timeText));
+        tr.appendChild(invoiceLinkCell(r, CUSTOMERS_DUE_RETURN));
+        tr.appendChild(cell(cust ? cust.name : ''));
+        tr.appendChild(phoneCell(cust ? cust.phone : null));
+        tr.appendChild(cell(money(Number(r.balance))));
+        body.appendChild(tr);
+        total += Number(r.balance);
+        if (left < 0) overdue += Number(r.balance);
+      });
+      msg.textContent = 'Due in the next ' + days + ' days, including overdue: ' + money(round2(total))
+        + '. Of which overdue: ' + money(round2(overdue)) + '.';
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+  $('#cdueShow').addEventListener('click', loadCustomersDue);
+
   $('#paySave').addEventListener('click', async () => {
     const msg = $('#payMsg');
     msg.className = 'msg';
@@ -6133,6 +6201,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'layers') loadLayers();
       if (tab === 'suppliers') loadSuppliers();
       if (tab === 'due') loadPaymentsDue();
+      if (tab === 'cdue') loadCustomersDue();
       if (tab === 'dashboard') loadDashboard();
       if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
