@@ -429,6 +429,44 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <div class="msg" id="closeFlockMsg"></div>
     </form>
 
+    <h2 style="margin-top:20px">Planned placements</h2>
+    <p class="muted">Plan the next chick order for a coop. The Today tab reminds you 7 days before the planned date. When the birds arrive, confirm the placement to create the flock.</p>
+    <form id="planForm">
+      <div class="grid">
+        <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+        <label>Bird type<select name="bird_type" required>
+          <option value="layer">Layer</option><option value="broiler">Broiler</option>
+        </select></label>
+        <label>Planned placement date<input type="date" name="planned_on" required></label>
+        <label>Birds planned<input type="number" min="1" step="1" name="planned_count" required inputmode="numeric"></label>
+        <label>Breed or strain<input type="text" name="breed" placeholder="Isa Brown, Cobb 500 ..."></label>
+        <label>Hatchery or supplier<input type="text" name="source"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save planned placement</button></div>
+      <div class="msg" id="planMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Confirm a placement</h2>
+    <p class="muted">Enter the date the birds arrived and the number that were placed. This creates the flock and closes the coop's previous flock.</p>
+    <form id="confirmPlanForm">
+      <div class="grid">
+        <label>Planned placement<select name="plan_id" id="confirmPlanSelect" required></select></label>
+        <label>Date placed<input type="date" name="placed_on" required></label>
+        <label>Birds placed<input type="number" min="1" step="1" name="placed_count" required inputmode="numeric"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Confirm and create flock</button></div>
+      <div class="msg" id="confirmPlanMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Planned and confirmed placements</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Planned date</th><th>Coop</th><th>Type</th><th>Birds</th><th>Breed</th><th>Source</th><th>Status</th><th></th></tr></thead>
+        <tbody id="planBody"></tbody>
+      </table>
+    </div>
+
     <h2 style="margin-top:20px">Flocks</h2>
     <div class="table-wrap">
       <table>
@@ -1436,6 +1474,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       fb.appendChild(tr);
     });
 
+    await loadPlans();
+
     const hb = $('#handlerBody');
     hb.innerHTML = '';
     handlers.forEach(h => {
@@ -1585,6 +1625,93 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadReference();
     await loadManagement();
     flash(msg, 'Flock closed. The coop shows as empty from ' + v.closed_on + '.', true);
+  });
+
+  // ---------- Flock planning: planned placements ----------
+  async function loadPlans() {
+    const body = $('#planBody');
+    const sel = $('#confirmPlanSelect');
+    body.innerHTML = '';
+    if (!navigator.onLine) { emptyRow(body, 8, 'Planned placements need an internet connection.'); return; }
+    const { data, error } = await client.from('flock_plans')
+      .select('id, planned_on, bird_type, breed, source, planned_count, status, coops(code)')
+      .order('planned_on', { ascending: true }).limit(200);
+    if (error) { emptyRow(body, 8, friendly(error)); return; }
+
+    const open = data.filter(p => p.status === 'planned');
+    const keep = sel.value;
+    sel.innerHTML = '';
+    sel.add(new Option(open.length ? 'Select planned placement' : 'No planned placements', ''));
+    open.forEach(p => sel.add(new Option(
+      (p.coops ? p.coops.code : '?') + ' ' + p.bird_type + ' planned ' + p.planned_on + ' (' + p.planned_count + ' birds)', p.id)));
+    sel.value = keep;
+
+    if (!data.length) { emptyRow(body, 8, 'No planned placements yet.'); return; }
+    data.forEach(p => {
+      const tr = document.createElement('tr');
+      [p.planned_on, p.coops ? p.coops.code : '', p.bird_type, p.planned_count, p.breed || '', p.source || '', p.status]
+        .forEach(v => tr.appendChild(cell(v)));
+      const td = document.createElement('td');
+      if (p.status === 'planned') {
+        td.appendChild(button('Confirm', () => {
+          sel.value = p.id;
+          $('#confirmPlanForm input[name="placed_on"]').value = p.planned_on;
+          $('#confirmPlanForm input[name="placed_count"]').value = p.planned_count;
+          $('#confirmPlanForm').scrollIntoView({ behavior: 'smooth' });
+        }));
+        td.appendChild(button('Cancel', () => cancelPlan(p.id)));
+      }
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+  }
+
+  async function cancelPlan(id) {
+    const msg = $('#planMsg');
+    if (!navigator.onLine) { flash(msg, 'Changes need an internet connection.', false); return; }
+    const { error } = await client.from('flock_plans').update({ status: 'cancelled' }).eq('id', id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Planned placement cancelled.', true);
+    await loadPlans();
+  }
+
+  $('#planForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#planMsg');
+    if (!navigator.onLine) { flash(msg, 'Saving needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('flock_plans').insert({
+      coop_id: Number(v.coop_id),
+      bird_type: v.bird_type,
+      planned_on: v.planned_on,
+      planned_count: Number(v.planned_count),
+      breed: v.breed,
+      source: v.source,
+      notes: v.notes
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    flash(msg, 'Planned placement saved.', true);
+    await loadPlans();
+  });
+
+  $('#confirmPlanForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#confirmPlanMsg');
+    if (!navigator.onLine) { flash(msg, 'Confirming needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.rpc('confirm_flock_plan', {
+      p_plan_id: v.plan_id,
+      p_placed_on: v.placed_on,
+      p_placed_count: Number(v.placed_count)
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.reset();
+    flash(msg, 'Flock created and the placement is confirmed.', true);
+    await loadReference();
+    await loadManagement();
   });
 
   // ---------- Handler profile: coops tended and time at each ----------
@@ -4247,6 +4374,20 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         const counted = new Set(countsWeek.data.map(r => r.ingredient_id));
         const due = ingAll.data.filter(i => !counted.has(i.id)).map(i => i.name);
         if (due.length) add('Ingredient stock not counted this week: ' + due.join(', ') + '.');
+      }
+
+      // Planned placements: due within 7 days, or overdue and still not confirmed.
+      const plansDue = await client.from('flock_plans')
+        .select('planned_on, bird_type, planned_count, coops(code)')
+        .eq('status', 'planned').lte('planned_on', shiftDate(today, 7)).order('planned_on');
+      if (!plansDue.error) {
+        plansDue.data.forEach(p => {
+          const code = p.coops ? p.coops.code : '?';
+          const when = p.planned_on < today ? 'was due ' + p.planned_on + ' and is not confirmed yet'
+            : p.planned_on === today ? 'is due today'
+            : 'is due on ' + p.planned_on;
+          add('Chick placement for ' + code + ' (' + p.bird_type + ', ' + p.planned_count + ' birds) ' + when + '.');
+        });
       }
       if (['admin', 'manager'].includes(profile.role)) {
         const checks = await computeCountCheck();
