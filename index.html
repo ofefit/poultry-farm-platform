@@ -130,6 +130,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <div class="tb-group">
       <button type="button" class="tb-trigger">Reports and history ▾</button>
       <div class="tb-menu hidden">
+        <button role="tab" data-tab="dashboard" aria-selected="false" data-finance-only class="hidden">Owner dashboard</button>
         <button role="tab" data-tab="summary" aria-selected="false">Summary</button>
         <button role="tab" data-tab="report" aria-selected="false" data-manager-only class="hidden">Monthly report</button>
         <button role="tab" data-tab="history" aria-selected="false" data-audit-only class="hidden">History</button>
@@ -999,6 +1000,45 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <p id="countDoneList" class="muted"></p>
     <h2 style="margin-top:20px">Still to count this week</h2>
     <p id="countDueList" class="muted"></p>
+
+    <h2 style="margin-top:20px">Egg store count</h2>
+    <p class="muted">Count the eggs in the store: full crates of 30, and loose eggs. Record it as you find it, without looking up the expected figure.</p>
+    <form id="eggCountForm">
+      <div class="grid">
+        <label>Date counted<input type="date" name="counted_on" required></label>
+        <label>Full crates (30 eggs each)<input type="number" min="0" step="1" name="crates_counted" required inputmode="numeric"></label>
+        <label>Loose eggs<input type="number" min="0" step="1" name="loose_counted" value="0" inputmode="numeric"></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save egg count</button></div>
+      <div class="msg" id="eggCountMsg"></div>
+    </form>
+
+    <h2 style="margin-top:20px">Egg losses</h2>
+    <p class="muted">Record eggs that are broken, used on the farm, spoiled, or suspected stolen. Each loss needs a reason.</p>
+    <form id="eggLossForm">
+      <div class="grid">
+        <label>Date<input type="date" name="lost_on" required></label>
+        <label>Eggs lost<input type="number" min="1" step="1" name="eggs" required inputmode="numeric"></label>
+        <label>Reason<select name="reason" required>
+          <option value="Cracked or broken">Cracked or broken</option>
+          <option value="Used on the farm">Used on the farm</option>
+          <option value="Spoilage">Spoilage</option>
+          <option value="Theft suspected">Theft suspected</option>
+          <option value="Other">Other</option>
+        </select></label>
+        <label class="full">Notes<input type="text" name="notes"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save egg loss</button></div>
+      <div class="msg" id="eggLossMsg"></div>
+    </form>
+    <h2 style="margin-top:20px">Recent egg losses</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Eggs</th><th>Reason</th><th>Notes</th></tr></thead>
+        <tbody id="eggLossBody"></tbody>
+      </table>
+    </div>
   </section>
 
   <!-- Monthly report: production for managers; sales and costs for finance roles -->
@@ -1250,6 +1290,36 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <tbody id="purBody"></tbody>
       </table>
     </div>
+  </section>
+
+  <!-- Owner dashboard: production, cash, checks and the 13-week cash outlook -->
+  <section class="card hidden" data-panel="dashboard" data-finance-only>
+    <h2>Owner dashboard</h2>
+    <p class="muted">Production and cash for the period you choose, the stock and bird checks, and the cash outlook for the next 13 weeks.</p>
+    <div class="grid">
+      <label>From<input type="date" id="dashFrom"></label>
+      <label>To<input type="date" id="dashTo"></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="dashShow">Show</button></div>
+    <div class="msg" id="dashMsg"></div>
+
+    <h2 style="margin-top:16px">Production</h2>
+    <div class="table-wrap"><table><thead><tr><th>Measure</th><th>Value</th></tr></thead><tbody id="dashProdBody"></tbody></table></div>
+
+    <h2 style="margin-top:16px">Cash and balances</h2>
+    <div class="table-wrap"><table><thead><tr><th>Measure</th><th>Value</th></tr></thead><tbody id="dashCashBody"></tbody></table></div>
+
+    <h2 style="margin-top:16px">Egg stock checks (last 10 counts)</h2>
+    <p class="muted">A difference of more than 30 eggs needs checking: eggs are missing or were not recorded.</p>
+    <div class="table-wrap"><table><thead><tr><th>Counted</th><th>Since</th><th>Expected</th><th>Counted eggs</th><th>Difference</th><th>Sold</th><th>Lost</th><th>Check</th></tr></thead><tbody id="dashEggBody"></tbody></table></div>
+
+    <h2 style="margin-top:16px">Birds removed as sold against invoices</h2>
+    <p class="muted">Both figures should match for each month. Dressed broilers are sold by weight and are not counted here.</p>
+    <div class="table-wrap"><table><thead><tr><th>Month</th><th>Birds</th><th>Removed as sold</th><th>Invoiced</th><th>Difference</th></tr></thead><tbody id="dashBirdBody"></tbody></table></div>
+
+    <h2 style="margin-top:16px">Cash outlook, next 13 weeks</h2>
+    <p class="muted">Receipts assume customers pay on the due date, and payments assume suppliers are paid on the due date. Overdue amounts fall in the first week.</p>
+    <div class="table-wrap"><table><thead><tr><th>Week starting</th><th>Receipts due</th><th>Payments due</th><th>Net</th><th>Cash at end of week</th></tr></thead><tbody id="dashCashflowBody"></tbody></table></div>
   </section>
 
   <!-- Payments due: supplier credit that is overdue or due within the chosen number of days -->
@@ -3579,6 +3649,179 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await loadAccounts();
   });
 
+  // ---------- Owner dashboard ----------
+  const EGG_CHECK_TOLERANCE = 30;   // eggs; more than this is flagged
+
+  function kpiRows(body, rows) {
+    body.innerHTML = '';
+    rows.forEach(([label, value]) => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(label));
+      tr.appendChild(cell(value));
+      body.appendChild(tr);
+    });
+  }
+
+  async function loadDashboard() {
+    const msg = $('#dashMsg');
+    msg.className = 'msg';
+    const today = todayISO();
+    if (!$('#dashFrom').value) $('#dashFrom').value = shiftDate(today, -30);
+    if (!$('#dashTo').value) $('#dashTo').value = today;
+    const from = $('#dashFrom').value;
+    const to = $('#dashTo').value;
+    if (!navigator.onLine) { flash(msg, 'The dashboard needs an internet connection.', false); return; }
+    try {
+      const [eggs, deaths, layerFlocks, removals, accts, recv, pay, recon, birds] = await Promise.all([
+        fetchAll(() => client.from('egg_collections').select('record_date, total_eggs').gte('record_date', from).lte('record_date', to)),
+        fetchAll(() => client.from('mortality').select('record_date, deaths, flock_id')),
+        client.from('flocks').select('id, code, placed_count').eq('bird_type', 'layer').eq('status', 'active'),
+        fetchAll(() => client.from('flock_removals').select('flock_id, birds')),
+        client.from('v_account_balance').select('balance'),
+        fetchAll(() => client.from('v_invoice_balance').select('due_date, balance').eq('status', 'open').gt('balance', 0)),
+        fetchAll(() => client.from('v_supplier_outstanding').select('due_date, outstanding').gt('outstanding', 0)),
+        client.from('v_egg_reconciliation').select('*').order('counted_on', { ascending: false }).limit(10),
+        client.from('v_bird_check').select('*').order('month', { ascending: false }).limit(12)
+      ]);
+      [layerFlocks, accts, recon, birds].forEach(r => { if (r.error) throw r.error; });
+
+      // Production
+      const days = ageInDays(from, to) + 1;
+      const eggTotal = sumOf(eggs, 'total_eggs');
+      const placed = sumOf(layerFlocks.data, 'placed_count');
+      const flockIds = new Set(layerFlocks.data.map(f => f.id));
+      const aliveNow = layerFlocks.data.reduce((s, f) =>
+        s + f.placed_count
+        - sumOf(deaths.filter(d => d.flock_id === f.id), 'deaths')
+        - sumOf(removals.filter(r => r.flock_id === f.id), 'birds'), 0);
+      const deathsPeriod = sumOf(deaths.filter(d => flockIds.has(d.flock_id) && d.record_date >= from && d.record_date <= to), 'deaths');
+      const layPct = aliveNow > 0 && days > 0 ? eggTotal / (aliveNow * days) * 100 : null;
+      kpiRows($('#dashProdBody'), [
+        ['Days in period', days],
+        ['Eggs collected', eggTotal],
+        ['Eggs per day', round1(eggTotal / days)],
+        ['Hens alive now (active layer flocks, estimated)', aliveNow],
+        ['Lay % for the period (eggs ÷ hens alive ÷ days)', layPct === null ? '—' : round1(layPct) + '%'],
+        ['Hens dead in the period', deathsPeriod],
+        ['Mortality in the period, % of hens placed', placed > 0 ? round1(deathsPeriod / placed * 100) + '%' : '—']
+      ]);
+
+      // Cash and balances
+      const cash = sumOf(accts.data, 'balance');
+      const owedIn = sumOf(recv.data, 'balance');
+      const owedOut = sumOf(pay.data, 'outstanding');
+      const overdueIn = sumOf(recv.data.filter(r => r.due_date < today), 'balance');
+      const overdueOut = sumOf(pay.data.filter(r => r.due_date < today), 'outstanding');
+      kpiRows($('#dashCashBody'), [
+        ['Cash in all accounts', money(round2(cash))],
+        ['Customers owe us', money(round2(owedIn)) + ' (overdue ' + money(round2(overdueIn)) + ')'],
+        ['We owe suppliers on credit', money(round2(owedOut)) + ' (overdue ' + money(round2(overdueOut)) + ')'],
+        ['Net position (cash + owed to us − owed by us)', money(round2(cash + owedIn - owedOut))]
+      ]);
+
+      // Egg checks
+      const eggBody = $('#dashEggBody');
+      eggBody.innerHTML = '';
+      if (!recon.data.length) emptyRow(eggBody, 8, 'No egg counts yet. Two counts are needed to compare.');
+      recon.data.forEach(r => {
+        const flag = Math.abs(Number(r.difference)) > EGG_CHECK_TOLERANCE ? 'Check' : 'OK';
+        const tr = document.createElement('tr');
+        [r.counted_on, r.since, r.expected_eggs, r.eggs_counted, r.difference, r.sold, r.lost, flag]
+          .forEach(v => tr.appendChild(cell(v)));
+        eggBody.appendChild(tr);
+      });
+
+      // Birds
+      const birdBody = $('#dashBirdBody');
+      birdBody.innerHTML = '';
+      if (!birds.data.length) emptyRow(birdBody, 5, 'No bird sales recorded yet.');
+      birds.data.forEach(b => {
+        const tr = document.createElement('tr');
+        [b.month, b.bird_type, b.removed_as_sold, b.invoiced, b.difference].forEach(v => tr.appendChild(cell(v)));
+        birdBody.appendChild(tr);
+      });
+
+      // 13-week outlook
+      const bucket = (due) => {
+        const d = ageInDays(today, due);            // days until due
+        return d < 0 ? 0 : Math.floor(d / 7);
+      };
+      const receipts = Array(13).fill(0);
+      const payments = Array(13).fill(0);
+      recv.data.forEach(r => { const w = bucket(r.due_date); if (ageInDays(today, r.due_date) <= 90) receipts[w] += Number(r.balance); });
+      pay.data.forEach(p => { const w = bucket(p.due_date); if (ageInDays(today, p.due_date) <= 90) payments[w] += Number(p.outstanding); });
+      let running = cash;
+      const cfBody = $('#dashCashflowBody');
+      cfBody.innerHTML = '';
+      for (let w = 0; w < 13; w++) {
+        const net = receipts[w] - payments[w];
+        running += net;
+        const tr = document.createElement('tr');
+        [shiftDate(today, w * 7), money(round2(receipts[w])), money(round2(payments[w])),
+          money(round2(net)), money(round2(running))].forEach(v => tr.appendChild(cell(v)));
+        cfBody.appendChild(tr);
+      }
+      flash(msg, 'Figures updated.', true);
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+  $('#dashShow').addEventListener('click', loadDashboard);
+
+  // ---------- Egg store count and egg losses ----------
+  async function loadEggLosses() {
+    const body = $('#eggLossBody');
+    body.innerHTML = '';
+    if (!navigator.onLine) { emptyRow(body, 4, 'Needs an internet connection to show.'); return; }
+    const { data, error } = await client.from('egg_losses')
+      .select('lost_on, eggs, reason, notes').order('lost_on', { ascending: false }).limit(30);
+    if (error) { emptyRow(body, 4, friendly(error)); return; }
+    if (!data.length) { emptyRow(body, 4, 'No egg losses recorded yet.'); return; }
+    data.forEach(l => {
+      const tr = document.createElement('tr');
+      [l.lost_on, l.eggs, l.reason, l.notes || ''].forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#eggCountForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#eggCountMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('egg_stock_counts').insert({
+      counted_on: v.counted_on,
+      crates_counted: Number(v.crates_counted),
+      loose_counted: Number(v.loose_counted || 0),
+      notes: v.notes || null
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.elements.crates_counted.value = '';
+    form.elements.loose_counted.value = '0';
+    form.elements.notes.value = '';
+    flash(msg, 'Egg count saved.', true);
+  });
+
+  $('#eggLossForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#eggLossMsg');
+    if (!navigator.onLine) { flash(msg, 'Recording needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('egg_losses').insert({
+      lost_on: v.lost_on,
+      eggs: Number(v.eggs),
+      reason: v.reason,
+      notes: v.notes || null
+    });
+    if (error) { flash(msg, friendly(error), false); return; }
+    form.elements.eggs.value = '';
+    form.elements.notes.value = '';
+    flash(msg, 'Egg loss saved.', true);
+    await loadEggLosses();
+  });
+
   // ---------- Suppliers and purchases ----------
   let supplierList = [];
   let allPurchases = [];
@@ -4684,6 +4927,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const today = todayISO();
     const countDate = $('#countForm input[name="counted_on"]');
     if (!countDate.value) countDate.value = today;
+    $('#eggCountForm input[name="counted_on"]').value ||= today;
+    $('#eggLossForm input[name="lost_on"]').value ||= today;
+    loadEggLosses();
     const [ing, recent] = await Promise.all([
       client.from('feed_ingredients').select('id, name').eq('active', true).order('name'),
       client.from('ingredient_counts').select('ingredient_id').gte('counted_on', shiftDate(today, -6))
@@ -5864,6 +6110,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'layers') loadLayers();
       if (tab === 'suppliers') loadSuppliers();
       if (tab === 'due') loadPaymentsDue();
+      if (tab === 'dashboard') loadDashboard();
       if (tab === 'report') loadReport();
       if (tab === 'feed') loadFeed();
     });
