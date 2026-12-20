@@ -154,6 +154,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <button type="button" class="tb-trigger">Money and suppliers ▾</button>
       <div class="tb-menu hidden">
         <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
+        <button role="tab" data-tab="expense" aria-selected="false" data-money-write class="hidden">Record an expense</button>
         <button role="tab" data-tab="suppliers" aria-selected="false" data-finance-only class="hidden">Suppliers</button>
         <button role="tab" data-tab="due" aria-selected="false" data-finance-only class="hidden">Payments due</button>
         <button role="tab" data-tab="cdue" aria-selected="false" data-finance-only class="hidden">Customers due</button>
@@ -1247,34 +1248,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     </div>
   </section>
 
-  <!-- Money: expenses, supplier list, and unit costs for layers and broilers -->
-  <section class="card hidden" data-panel="money" data-finance-only>
-    <h2>Money</h2>
-    <div class="grid">
-      <label>From<input type="date" id="moneyFrom"></label>
-      <label>To<input type="date" id="moneyTo"></label>
-    </div>
-    <div class="actions"><button class="btn" type="button" id="moneyShow">Show</button></div>
-
-    <h2 style="margin-top:20px">Costs for the period</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Category</th><th>Total</th></tr></thead>
-        <tbody id="moneyBody"></tbody>
-      </table>
-    </div>
-
-    <h2 style="margin-top:20px">Unit costs</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Measure</th><th>Value</th><th>How it is worked out</th></tr></thead>
-        <tbody id="moneyUnit"></tbody>
-      </table>
-    </div>
-    <p class="muted">Shared costs (feed bought, and any expense set to shared) are split between layers and broilers by the number of birds on active flocks.</p>
-
+  <!-- Record an expense: its own tab -->
+  <section class="card hidden" data-panel="expense" data-finance-only>
     <div data-money-write>
-      <h2 style="margin-top:20px">Record an expense</h2>
+      <h2>Record an expense</h2>
       <form id="expForm">
         <div class="grid">
           <label>Date<input type="date" name="expense_date" required></label>
@@ -1304,7 +1281,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <div class="msg" id="expMsg"></div>
       </form>
 
-      <h2 style="margin-top:20px">Add a supplier</h2>
+      <h2 style="margin-top:28px">Add a supplier</h2>
       <form id="supplierForm">
         <div class="grid">
           <label>Name<input type="text" name="name" required></label>
@@ -1314,6 +1291,33 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <div class="msg" id="supplierMsg"></div>
       </form>
     </div>
+  </section>
+
+  <!-- Money: expenses, supplier list, and unit costs for layers and broilers -->
+  <section class="card hidden" data-panel="money" data-finance-only>
+    <h2>Money</h2>
+    <div class="grid">
+      <label>From<input type="date" id="moneyFrom"></label>
+      <label>To<input type="date" id="moneyTo"></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="moneyShow">Show</button></div>
+
+    <h2 style="margin-top:20px">Costs for the period</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Category</th><th>Total</th></tr></thead>
+        <tbody id="moneyBody"></tbody>
+      </table>
+    </div>
+
+    <h2 style="margin-top:20px">Unit costs</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Measure</th><th>Value</th><th>How it is worked out</th></tr></thead>
+        <tbody id="moneyUnit"></tbody>
+      </table>
+    </div>
+    <p class="muted">Shared costs (feed bought, and any expense set to shared) are split between layers and broilers by the number of birds on active flocks.</p>
 
     <h2 style="margin-top:20px">Expenses in the period</h2>
     <div class="table-wrap">
@@ -7126,7 +7130,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'medicine' && ['admin', 'manager', 'director'].includes(profile.role)) loadVetVisits();
       if (tab === 'medicine' && ['admin', 'accountant'].includes(profile.role)) loadMoneyRefs();
       if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
-      if (tab === 'accounts') loadMoneyRefs();
+      if (tab === 'accounts' || tab === 'expense') loadMoneyRefs();
       if (tab === 'users') loadStaff();
       if (tab === 'count') loadCountTab();
       if (tab === 'broilers') loadBroilers();
