@@ -167,6 +167,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <label>Water used (litres)<input type="number" step="0.01" min="0" name="water_l" inputmode="decimal"></label>
         <label class="full">Notes<textarea name="notes"></textarea></label>
       </div>
+      <p class="muted" id="dailyStatus"></p>
       <div class="actions"><button class="btn" type="submit">Save daily check</button></div>
       <div class="msg" data-msg></div>
     </form>
@@ -4597,6 +4598,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (kind === 'handler') { await saveHandler(form, msg); return; }
       if (kind === 'new-medicine') { await saveMedicine(form, msg); return; }
 
+      if (kind === 'daily' && form.dataset.existingId) { await updateDailyCheck(form, msg); return; }
+
       const payload = cleanPayload(form);
       if (payload.coop_id) {
         payload.flock_id = flockByCoop[payload.coop_id] || null;
@@ -4622,6 +4625,77 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       await loadSummary();
     });
   });
+
+  // ---------- Daily check: open the saved record for the chosen coop and date, and edit it ----------
+  const DAILY_FIELDS = ['temp_am_c', 'temp_pm_c', 'feed_kg', 'feed_type', 'water_l', 'notes', 'handler_id'];
+
+  // Loads the record for the chosen date and coop, if one exists, into the form.
+  // The handler who saved it can change it today. Everyone else sees it read-only,
+  // except manager and admin, who can always correct it.
+  async function loadDailyForEdit(form) {
+    const status = $('#dailyStatus');
+    const date = form.elements.record_date.value;
+    const coopId = form.elements.coop_id.value;
+    form.dataset.existingId = '';
+    form.dataset.editable = '';
+    status.textContent = '';
+    setDailyFieldsEnabled(form, true);
+    DAILY_FIELDS.forEach(k => { if (form.elements[k]) form.elements[k].value = ''; });
+    if (!date || !coopId) return;
+    if (!navigator.onLine) { status.textContent = 'Offline. The saved record for this coop cannot be shown until you are back online.'; return; }
+    const { data, error } = await client.from('daily_checks').select('*')
+      .eq('record_date', date).eq('coop_id', coopId).maybeSingle();
+    if (error) { status.textContent = friendly(error); return; }
+    if (!data) {
+      status.textContent = 'No record yet for this coop on this date. Fill in the details and save.';
+      return;
+    }
+    DAILY_FIELDS.forEach(k => { if (form.elements[k]) form.elements[k].value = data[k] ?? ''; });
+    form.dataset.existingId = data.id;
+    const isManager = ['admin', 'manager'].includes(profile.role);
+    const isOwnToday = data.entered_by === profile.id && date === todayISO();
+    if (isManager || isOwnToday) {
+      form.dataset.editable = '1';
+      setDailyFieldsEnabled(form, true);
+      status.textContent = 'This coop is already recorded for this date. Add to it or correct it, then save.';
+    } else {
+      form.dataset.editable = '0';
+      setDailyFieldsEnabled(form, false);
+      status.textContent = 'This coop is already recorded for this date. Only the person who saved it can change it today. After that, a manager or admin corrects it.';
+    }
+  }
+
+  function setDailyFieldsEnabled(form, on) {
+    DAILY_FIELDS.forEach(k => { if (form.elements[k]) form.elements[k].disabled = !on; });
+    const btn = $('button[type="submit"]', form);
+    if (btn) btn.disabled = !on;
+  }
+
+  async function updateDailyCheck(form, msg) {
+    if (form.dataset.editable !== '1') { flash(msg, 'Only the person who saved this, or a manager, can change it.', false); return; }
+    if (!navigator.onLine) { flash(msg, 'Changing a saved record needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const btn = $('button[type="submit"]', form);
+    btn.disabled = true;
+    const { error } = await client.from('daily_checks').update({
+      temp_am_c: numOrBlank(v.temp_am_c),
+      temp_pm_c: numOrBlank(v.temp_pm_c),
+      feed_kg: numOrBlank(v.feed_kg),
+      feed_type: v.feed_type || null,
+      water_l: numOrBlank(v.water_l),
+      notes: v.notes || null,
+      handler_id: v.handler_id || null
+    }).eq('id', form.dataset.existingId);
+    btn.disabled = false;
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Saved. The day\'s record is updated.', true);
+    await loadDailyForEdit(form);
+    await loadSummary();
+  }
+
+  const dailyForm = $('form[data-form="daily"]');
+  dailyForm.elements.record_date.addEventListener('change', () => loadDailyForEdit(dailyForm));
+  dailyForm.elements.coop_id.addEventListener('change', () => loadDailyForEdit(dailyForm));
 
   // ---------- Daily round: every coop on one screen ----------
   const FEED_TYPES = ['Starter', 'Grower', 'Finisher', 'Layer mash', 'Pre-layer'];
@@ -6564,6 +6638,11 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'due') loadPaymentsDue();
       if (tab === 'cdue') loadCustomersDue();
       if (tab === 'checks') loadChecks();
+      if (tab === 'daily') {
+        const f = $('form[data-form="daily"]');
+        if (!f.elements.record_date.value) f.elements.record_date.value = todayISO();
+        loadDailyForEdit(f);
+      }
       if (tab === 'review') loadReview();
       if (tab === 'dashboard') loadDashboard();
       if (tab === 'report') loadReport();
