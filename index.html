@@ -792,7 +792,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <h2 style="margin-top:20px">Eggs (administrator only)</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Total</th><th>Crates</th><th>Loose</th><th>Cracked</th><th>Dirty</th><th>Small</th><th>Rejects</th><th></th></tr></thead>
+            <thead><tr><th>Total</th><th>Crates</th><th>Loose</th><th>Cracked</th><th>Dirty</th><th>Small</th><th>Rejects</th></tr></thead>
             <tbody id="corrEggBody"></tbody>
           </table>
         </div>
@@ -3101,8 +3101,12 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         }
         return updateRow('egg_collections', r.id, changes);
       }));
-      tr.appendChild(tdS);
+      // Save goes on its own line, under the figures.
+      tdS.colSpan = EGG_FIELDS.length;
+      const saveRow = document.createElement('tr');
+      saveRow.appendChild(tdS);
       body.appendChild(tr);
+      body.appendChild(saveRow);
     });
   }
 
