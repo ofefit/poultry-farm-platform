@@ -917,9 +917,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <label>Date<input type="date" name="payment_date" required></label>
           <label>Amount (GH₵)<input type="number" min="0.01" step="0.01" name="amount" required inputmode="decimal"></label>
           <label>Method<select name="method" required>
-            <option>Cash</option><option>MTN MoMo</option><option>Telecel Cash</option><option>AT Money</option><option>Bank transfer</option><option>Cheque</option>
+            <option>Cash</option><option>Cheque</option><option>Momo</option><option>Bank transfer</option>
           </select></label>
-          <label>Received into<select name="account_id" class="accountSelect" required></select></label>
+          <label>Received into<select name="account_id" class="receiveSelect" required></select></label>
           <label>Reference or transaction ID<input type="text" name="reference"></label>
           <label class="full">Notes<input type="text" name="notes"></label>
         </div>
@@ -3165,6 +3165,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $$('.customerSelect').forEach(s => fillSelect(s, finCustomers, 'id', x => x.name, 'Select customer'));
     $$('.productSelect').forEach(s => fillSelect(s, finProducts, 'id', x => x.name, 'Select product'));
     $$('.accountSelect').forEach(s => fillSelect(s, finAccounts, 'id', x => x.name + ' (' + ACCOUNT_KIND_LABEL[x.kind] + ')', 'Select account'));
+    // Money is received into the bank and MoMo accounts only; cash stays available for expenses.
+    $$('.receiveSelect').forEach(s => fillSelect(s, finAccounts.filter(a => a.kind !== 'cash'), 'id', x => x.name, 'Select account'));
   }
 
   async function loadFinance() {
