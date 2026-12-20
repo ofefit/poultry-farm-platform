@@ -3108,8 +3108,12 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   async function updateRow(table, id, changes) {
     if (!navigator.onLine) { flash($('#corrMsg'), 'Corrections need an internet connection.', false); return; }
-    const { error } = await client.from(table).update(changes).eq('id', id);
+    const { data, error } = await client.from(table).update(changes).eq('id', id).select('id');
     if (error) { flash($('#corrMsg'), friendly(error), false); return; }
+    if (!data || !data.length) {
+      flash($('#corrMsg'), 'Not saved. Your account is not allowed to change this record.', false);
+      return;
+    }
     await loadCorrections();
     flash($('#corrMsg'), 'Correction saved.', true);
     await loadSummary();
