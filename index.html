@@ -3068,10 +3068,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const tdD = document.createElement('td'); tdD.appendChild(deaths);
       const tdC = document.createElement('td'); tdC.appendChild(cause);
       const tdS = document.createElement('td');
-      tdS.appendChild(button('Save', () => {
+      tdS.appendChild(corrSaveButton(() => {
         const n = parseInt(deaths.value, 10);
-        if (Number.isNaN(n) || n < 0) { flash($('#corrMsg'), 'Enter 0 or more birds.', false); return; }
-        updateRow('mortality', r.id, { deaths: n, cause: cause.value });
+        if (Number.isNaN(n) || n < 0) { flash($('#corrMsg'), 'Enter 0 or more birds.', false); return undefined; }
+        return updateRow('mortality', r.id, { deaths: n, cause: cause.value });
       }));
       tr.append(tdD, tdC, tdS);
       body.appendChild(tr);
@@ -3092,30 +3092,52 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         tr.appendChild(td);
       });
       const tdS = document.createElement('td');
-      tdS.appendChild(button('Save', () => {
+      tdS.appendChild(corrSaveButton(() => {
         const changes = {};
         for (const f of EGG_FIELDS) {
           const n = parseInt(inputs[f].value, 10);
-          if (Number.isNaN(n) || n < 0) { flash($('#corrMsg'), 'Every egg count must be 0 or more.', false); return; }
+          if (Number.isNaN(n) || n < 0) { flash($('#corrMsg'), 'Every egg count must be 0 or more.', false); return undefined; }
           changes[f] = n;
         }
-        updateRow('egg_collections', r.id, changes);
+        return updateRow('egg_collections', r.id, changes);
       }));
       tr.appendChild(tdS);
       body.appendChild(tr);
     });
   }
 
+  // Green Save button for a correction row. Shows "Saving…" until the save finishes.
+  function corrSaveButton(onSave) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.textContent = 'Save';
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      b.textContent = 'Saving…';
+      try { await onSave(); }
+      finally { if (b.isConnected) { b.disabled = false; b.textContent = 'Save'; } }
+    });
+    return b;
+  }
+
+  // Shows the result where the user can see it, next to the row they saved.
+  function showCorrMsg(text, ok) {
+    const box = $('#corrMsg');
+    flash(box, text, ok);
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   async function updateRow(table, id, changes) {
-    if (!navigator.onLine) { flash($('#corrMsg'), 'Corrections need an internet connection.', false); return; }
+    if (!navigator.onLine) { showCorrMsg('Corrections need an internet connection.', false); return; }
     const { data, error } = await client.from(table).update(changes).eq('id', id).select('id');
-    if (error) { flash($('#corrMsg'), friendly(error), false); return; }
+    if (error) { showCorrMsg(friendly(error), false); return; }
     if (!data || !data.length) {
-      flash($('#corrMsg'), 'Not saved. Your account is not allowed to change this record.', false);
+      showCorrMsg('Not saved. Your account is not allowed to change this record.', false);
       return;
     }
     await loadCorrections();
-    flash($('#corrMsg'), 'Correction saved.', true);
+    showCorrMsg('Correction saved.', true);
     await loadSummary();
   }
 
