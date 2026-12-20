@@ -875,7 +875,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <label>Customer<select name="customer_id" class="customerSelect" required></select></label>
           <label>Invoice date<input type="date" name="invoice_date" required></label>
           <label>Due date<input type="date" name="due_date" required></label>
-          <label>Crates delivered<input type="number" min="0" step="1" name="crates_out" inputmode="numeric"></label>
+          <label>Customer purchase order (optional)<input type="text" name="purchase_order" placeholder="PO number from the customer"></label>
           <label class="full">Notes<input type="text" name="notes"></label>
         </div>
         <h2 style="margin-top:16px;font-size:15px">Items</h2>
@@ -3476,7 +3476,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     }
 
     const { data: inv, error } = await client.from('invoices').insert({
-      customer_id: v.customer_id, invoice_date: v.invoice_date, due_date: v.due_date, notes: v.notes
+      customer_id: v.customer_id, invoice_date: v.invoice_date, due_date: v.due_date, notes: v.notes,
+      purchase_order: v.purchase_order || null
     }).select('id, invoice_no').single();
     if (error) { flash(msg, friendly(error), false); return; }
 
@@ -3485,15 +3486,6 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     if (lineErr) {
       flash(msg, 'Invoice ' + inv.invoice_no + ' was saved, but its items were not: ' + friendly(lineErr) + ' Tell the accountant before doing anything else.', false);
       return;
-    }
-
-    const out = Number(v.crates_out || 0);
-    if (out) {
-      const { error: crateErr } = await client.from('crate_movements').insert({
-        customer_id: v.customer_id, movement_date: v.invoice_date,
-        crates_out: out, crates_in: 0, invoice_id: inv.id, notes: 'With invoice ' + inv.invoice_no
-      });
-      if (crateErr) { flash(msg, 'Invoice ' + inv.invoice_no + ' saved, but the crate count was not: ' + friendly(crateErr), false); return; }
     }
 
     form.reset();
@@ -3557,6 +3549,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const { data: lines, error } = await client.from('invoice_lines')
       .select('quantity, unit_price, line_total, products(name)').eq('invoice_id', r.invoice_id);
     if (error) { flash(msg, friendly(error), false); return; }
+    const { data: poRow } = await client.from('invoices').select('purchase_order').eq('id', r.invoice_id).maybeSingle();
 
     const items = lines.map(l => '- ' + l.products.name + ': ' + l.quantity + ' x ' +
       money(l.unit_price) + ' = ' + money(l.line_total)).join('\n');
@@ -3565,6 +3558,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       'Invoice ' + r.invoice_no,
       'Date: ' + r.invoice_date + '    Due: ' + r.due_date,
       'To: ' + cust.name,
+      ...(poRow && poRow.purchase_order ? ['Purchase order: ' + poRow.purchase_order] : []),
       '',
       items,
       '',
@@ -3715,13 +3709,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     box.appendChild(loading);
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-    const [lines, allocs, crates] = await Promise.all([
+    const [lines, allocs, po] = await Promise.all([
       client.from('invoice_lines').select('quantity, unit_price, line_total, products(name)').eq('invoice_id', r.invoice_id),
       client.from('payment_allocations').select('amount, payments(payment_date, method, reference)').eq('invoice_id', r.invoice_id),
-      client.from('crate_movements').select('crates_out, crates_in').eq('invoice_id', r.invoice_id)
+      client.from('invoices').select('purchase_order').eq('id', r.invoice_id).maybeSingle()
     ]);
     box.innerHTML = '';
-    const err = lines.error || allocs.error || crates.error;
+    const err = lines.error || allocs.error || po.error;
     if (err) {
       const p = document.createElement('div');
       p.className = 'msg err show';
@@ -3750,6 +3744,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     }
     box.appendChild(infoRow('Invoice date', r.invoice_date));
     box.appendChild(infoRow('Due date', r.due_date));
+    if (po.data && po.data.purchase_order) box.appendChild(infoRow('Purchase order', po.data.purchase_order));
     box.appendChild(infoRow('Status', status));
 
     box.appendChild(sectionTitle('Items'));
@@ -3770,9 +3765,6 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       ]),
       'No payments applied yet.'));
 
-    const out = crates.data.reduce((s, x) => s + Number(x.crates_out || 0), 0);
-    box.appendChild(sectionTitle('Crates'));
-    box.appendChild(infoRow('Delivered with this invoice', out));
 
     if (r.status !== 'void') {
       const act = document.createElement('div');
