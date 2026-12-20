@@ -208,7 +208,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <!-- Daily round: every coop on one page -->
   <section class="card hidden" data-panel="round">
     <h2>Daily round</h2>
-    <p class="muted">Enter the day's figures for every coop at once. A coop already saved for this date can be added to by the person who saved it, today only. Eggs are counted and recorded by the administrator. Leave a box blank if it was not measured.</p>
+    <p class="muted">Enter the day's figures for every coop at once. A coop already saved for this date can be added to by the person who saved it, today only. Eggs are recorded by the administrator on the Eggs tab. Leave a box blank if it was not measured.</p>
     <div class="grid">
       <label>Date<input type="date" id="roundDate"></label>
     </div>
@@ -4850,7 +4850,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   function updateLay(tr) {
     const eggEl = tr.querySelector('input[name="total_eggs"]');
-    const eggs = eggEl ? eggEl.value : '';
+    const eggs = eggEl ? eggEl.value : (tr.dataset.showEggs === '1' ? tr.dataset.eggsWas : '');
     const birds = Number(tr.dataset.birds);
     tr.querySelector('.layPct').textContent = (eggs !== '' && birds > 0) ? round1(Number(eggs) / birds * 100) + '%' : '—';
   }
@@ -4953,17 +4953,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       [handler, tempAm, tempPm, feed, feedType, water].forEach(el => {
         const td = document.createElement('td'); td.appendChild(el); tr.appendChild(td);
       });
+      tr.dataset.showEggs = isAdmin ? '1' : '0';
+      const eggTd = document.createElement('td');
       if (isAdmin) {
-        const eggBox = roundNumber('total_eggs');
-        eggBox.value = eggsSum === null ? '' : eggsSum;
-        eggBox.addEventListener('input', () => updateLay(tr));
-        const td = document.createElement('td'); td.appendChild(eggBox); tr.appendChild(td);
+        eggTd.textContent = eggsSum === null ? '—' : String(eggsSum);
       } else {
-        const td = document.createElement('td');
-        td.textContent = 'Admin';
-        td.className = 'muted';
-        tr.appendChild(td);
+        eggTd.textContent = 'Admin';
+        eggTd.className = 'muted';
       }
+      tr.appendChild(eggTd);
       const lay = document.createElement('td');
       lay.className = 'layPct'; lay.textContent = '—';
       tr.appendChild(lay);
@@ -5039,16 +5037,6 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         else problems.push(code + ': several death records for today. Correct them on the Corrections tab.');
       }
 
-      const eggs = field('total_eggs');
-      const eggsWas = tr.dataset.eggsWas === '' ? null : Number(tr.dataset.eggsWas);
-      if (eggs !== null && Number(eggs) !== eggsWas) {
-        const n = Number(eggs);
-        const eggPayload = { total_eggs: n, full_crates: Math.floor(n / 30), loose_eggs: n % 30, collected_by: handler };
-        const count = Number(tr.dataset.eggCount);
-        if (count === 0) ops.push({ kind: 'insert', table: 'egg_collections', payload: { ...common, ...eggPayload }, label: code + ' eggs' });
-        else if (count === 1) ops.push({ kind: 'update', table: 'egg_collections', id: tr.dataset.eggId, payload: eggPayload, label: code + ' eggs' });
-        else problems.push(code + ': several egg records for today. Correct them on the Corrections tab.');
-      }
     });
 
     if (!ops.length && !problems.length) { flash(msg, 'Nothing to save. Enter at least one value.', false); return; }
