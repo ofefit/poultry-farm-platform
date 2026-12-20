@@ -254,20 +254,21 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <section class="card" data-panel="today">
     <h2>Alerts</h2>
     <ul id="alertsList"></ul>
-    <h2 style="margin-top:20px">Daily summary</h2>
-    <p class="muted">Choose a date, or a range of dates, then press Show. For one day, fill in only From.</p>
-    <div class="grid">
-      <label>From<input type="date" id="sumFromDay"></label>
-      <label>To<input type="date" id="sumToDay"></label>
-    </div>
-    <div class="actions"><button class="btn" type="button" id="sumDayShow">Show</button></div>
+    <h2 style="margin-top:20px">Today at a glance</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Date</th><th>Coop</th><th>Temp AM</th><th>Temp PM</th><th>Feed kg</th><th>Water L</th><th>Deaths</th><th>Eggs</th></tr></thead>
-        <tbody id="summaryBody"></tbody>
+        <thead><tr><th>Coops recorded today</th><th>Eggs collected</th><th>Deaths</th><th>Feed used (kg)</th><th>Water used (L)</th></tr></thead>
+        <tbody id="glanceBody"></tbody>
       </table>
     </div>
-    <p class="muted" id="summaryEmpty"></p>
+    <p class="muted" id="glanceMsg"></p>
+    <div id="feedLeftBox" class="hidden">
+      <h2 style="margin-top:20px">Feed left</h2>
+      <ul id="feedLeftList"></ul>
+      <p class="muted" id="feedLeftMsg"></p>
+      <div class="actions"><button class="btn secondary" type="button" id="openFeedStore">Open Feed store</button></div>
+    </div>
+    <p class="muted">The full daily summary is on the Summary tab.</p>
     <div id="failedBox" class="hidden" style="margin-top:16px">
       <h2 style="font-size:17px;margin:0 0 6px">Entries that could not upload</h2>
       <p class="muted">These were saved on this phone, but the database refused them. Read the reason, then try again or discard.</p>
@@ -714,7 +715,22 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   </section>
   <!-- Farm summary: day, week, month, year -->
   <section class="card hidden" data-panel="summary">
-    <h2>Farm summary</h2>
+    <h2>Daily summary</h2>
+    <p class="muted">Choose a date, or a range of dates, then press Show. For one day, fill in only From.</p>
+    <div class="grid">
+      <label>From<input type="date" id="sumFromDay"></label>
+      <label>To<input type="date" id="sumToDay"></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="sumDayShow">Show</button></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Coop</th><th>Temp AM</th><th>Temp PM</th><th>Feed kg</th><th>Water L</th><th>Deaths</th><th>Eggs</th></tr></thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+    <p class="muted" id="summaryEmptyDaily"></p>
+
+    <h2 style="margin-top:24px">Farm summary</h2>
     <div class="grid">
       <label>Period<select id="sumPeriod">
         <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option>
@@ -2342,6 +2358,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     $$('[data-finance-only]').forEach(el => show(el, canFin));
     $$('[data-check-only]').forEach(el => show(el, ['admin', 'manager', 'director'].includes(profile.role)));
     $$('[data-hr-only]').forEach(el => show(el, ['admin', 'director'].includes(profile.role)));
+    // The role rules above may show sections the user is allowed to see, which would show
+    // them on top of the open tab. Only the open tab's section should be visible.
+    const openTab = $('nav.tabs button[data-tab][aria-selected="true"]');
+    $$('[data-panel]').forEach(p => show(p, !!openTab && p.dataset.panel === openTab.dataset.tab));
     $$('[data-sales-write]').forEach(el => show(el, SALES_WRITE.includes(profile.role)));
     $$('[data-money-write]').forEach(el => show(el, MONEY_WRITE.includes(profile.role)));
     if (canFin) {
@@ -2370,15 +2390,76 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
 
   // Alerts load on their own. The daily summary loads only when a date or range is asked for.
+  // Today's page: the alerts, and today's figures at a glance.
   async function loadSummary() {
-    $('#summaryBody').innerHTML = '';
-    $('#summaryEmpty').textContent = 'Choose a date or range, then press Show.';
+    loadGlance();
+    loadFeedLeft();
     loadAlerts();
+  }
+
+  // Feed left on Today: the same figures as the Feed store tab. Shown only to people who can open that tab.
+  async function loadFeedLeft() {
+    const box = $('#feedLeftBox');
+    const list = $('#feedLeftList');
+    const msg = $('#feedLeftMsg');
+    list.innerHTML = '';
+    msg.textContent = '';
+    const allowed = !$('nav.tabs button[data-tab="feed"]').classList.contains('hidden');
+    show(box, allowed);
+    if (!allowed) return;
+    if (!navigator.onLine) { msg.textContent = 'Offline. Feed left updates when you are back online.'; return; }
+    try {
+      const fig = await feedStockFigures();
+      if (fig.error) throw fig.error;
+      const shown = fig.rows.filter(r => r.stock !== 0 || r.daysLeft !== null);
+      if (!shown.length) { msg.textContent = 'No feed bought or used yet.'; return; }
+      shown.forEach(r => {
+        const li = document.createElement('li');
+        const low = r.stock < 0 || (r.daysLeft !== null && r.daysLeft <= 7);
+        const days = r.daysLeft === null ? 'no use in the last 7 days' : round1(r.daysLeft) + ' days left';
+        li.textContent = r.type + ': ' + round1(r.stock) + ' kg, ' + days + (low ? ' (reorder now)' : '');
+        if (low) li.style.fontWeight = '600';
+        list.appendChild(li);
+      });
+    } catch (e) {
+      msg.textContent = friendly(e);
+    }
+  }
+
+  $('#openFeedStore').addEventListener('click', () => $('nav.tabs button[data-tab="feed"]').click());
+
+  async function loadGlance() {
+    const body = $('#glanceBody');
+    const msg = $('#glanceMsg');
+    body.innerHTML = '';
+    msg.textContent = '';
+    if (!navigator.onLine) { msg.textContent = 'Offline. Today\'s figures update when you are back online.'; return; }
+    const today = todayISO();
+    try {
+      const [coops, checks, eggs, deaths] = await Promise.all([
+        client.from('coops').select('id').eq('active', true),
+        client.from('daily_checks').select('coop_id, feed_kg, water_l').eq('record_date', today),
+        client.from('egg_collections').select('total_eggs').eq('record_date', today),
+        client.from('mortality').select('deaths').eq('record_date', today)
+      ]);
+      const err = coops.error || checks.error || eggs.error || deaths.error;
+      if (err) throw err;
+      const tr = document.createElement('tr');
+      [checks.data.length + ' of ' + coops.data.length,
+        sumOf(eggs.data, 'total_eggs'),
+        sumOf(deaths.data, 'deaths'),
+        round2(sumOf(checks.data, 'feed_kg')),
+        round2(sumOf(checks.data, 'water_l'))].forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+      msg.textContent = 'Figures for ' + today + '.';
+    } catch (e) {
+      msg.textContent = friendly(e);
+    }
   }
 
   async function showDailySummary() {
     const body = $('#summaryBody');
-    const empty = $('#summaryEmpty');
+    const empty = $('#summaryEmptyDaily');
     body.innerHTML = '';
     const from = $('#sumFromDay').value;
     const to = $('#sumToDay').value || from;
@@ -4889,37 +4970,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   // ---------- Feed store ----------
   const normFeed = (s) => (s || '').trim().toLowerCase();
 
-  async function loadFeed() {
-    $$('.feedSelect').forEach(sel => {
-      const keep = sel.value;
-      sel.innerHTML = '';
-      sel.add(new Option('Select feed', ''));
-      FEED_TYPES.forEach(f => sel.add(new Option(f, f)));
-      sel.value = keep;
-    });
-    $$('input[name="purchased_on"], input[name="counted_on"]').forEach(i => { if (!i.value) i.value = todayISO(); });
-
-    const stockBody = $('#feedStockBody');
-    const buyBody = $('#feedBuyBody');
-    const countBody = $('#feedCountBody');
-    [stockBody, buyBody, countBody].forEach(b => { b.innerHTML = ''; });
-    if (!navigator.onLine) {
-      const tr = document.createElement('tr');
-      tr.appendChild(cell('Offline. The feed store needs an internet connection.'));
-      stockBody.appendChild(tr);
-      return;
-    }
-
+  // Feed stock for every feed type, as of today. Used by the Feed store tab and by Today.
+  async function feedStockFigures() {
     const [buys, counts] = await Promise.all([
       client.from('feed_purchases').select('*').order('purchased_on', { ascending: false }),
       client.from('feed_counts').select('*').order('counted_on', { ascending: false })
     ]);
-    if (buys.error || counts.error) {
-      const tr = document.createElement('tr');
-      tr.appendChild(cell(friendly(buys.error || counts.error)));
-      stockBody.appendChild(tr);
-      return;
-    }
+    if (buys.error || counts.error) return { error: buys.error || counts.error };
 
     const today = todayISO();
     const batches = await fetchAll(() => client.from('feed_batches').select('mixed_on, feed_type, kg').order('mixed_on'));
@@ -4945,7 +5002,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       baseKg + boughtBetween(type, baseDate, asOf) + madeBetween(type, baseDate, asOf)
         - usedBetween(type, baseDate, asOf) - wastedBetween(type, baseDate, asOf);
 
-    FEED_TYPES.forEach(type => {
+    const rows = FEED_TYPES.map(type => {
       const last = counts.data.find(c => c.feed_type === type && c.counted_on <= today);
       const baseDate = last ? last.counted_on : '0000-00-00';
       const baseKg = last ? Number(last.kg_counted) : 0;
@@ -4961,12 +5018,48 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       else status = 'OK.';
       if (!last && stock >= 0 && (boughtBetween(type, '0000-00-00', today) > 0)) status += ' (estimate until the first count)';
 
+      return { type, stock, perDay, daysLeft, status };
+    });
+
+    return { buys, counts, rows, stockBetween };
+  }
+
+  async function loadFeed() {
+    $$('.feedSelect').forEach(sel => {
+      const keep = sel.value;
+      sel.innerHTML = '';
+      sel.add(new Option('Select feed', ''));
+      FEED_TYPES.forEach(f => sel.add(new Option(f, f)));
+      sel.value = keep;
+    });
+    $$('input[name="purchased_on"], input[name="counted_on"]').forEach(i => { if (!i.value) i.value = todayISO(); });
+
+    const stockBody = $('#feedStockBody');
+    const buyBody = $('#feedBuyBody');
+    const countBody = $('#feedCountBody');
+    [stockBody, buyBody, countBody].forEach(b => { b.innerHTML = ''; });
+    if (!navigator.onLine) {
       const tr = document.createElement('tr');
-      tr.appendChild(cell(type));
-      tr.appendChild(cell(round2(stock)));
-      tr.appendChild(cell(round2(perDay)));
-      tr.appendChild(cell(daysLeft === null ? '—' : round1(daysLeft)));
-      tr.appendChild(cell(status));
+      tr.appendChild(cell('Offline. The feed store needs an internet connection.'));
+      stockBody.appendChild(tr);
+      return;
+    }
+
+    const fig = await feedStockFigures();
+    if (fig.error) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(friendly(fig.error)));
+      stockBody.appendChild(tr);
+      return;
+    }
+    const { buys, counts, stockBetween } = fig;
+    fig.rows.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(r.type));
+      tr.appendChild(cell(round2(r.stock)));
+      tr.appendChild(cell(round2(r.perDay)));
+      tr.appendChild(cell(r.daysLeft === null ? '—' : round1(r.daysLeft)));
+      tr.appendChild(cell(r.status));
       stockBody.appendChild(tr);
     });
 
