@@ -841,13 +841,23 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <h2 id="custHeading">Add a customer</h2>
       <form id="custForm">
         <div class="grid">
-          <label>Name<input type="text" name="name" required></label>
+          <label>Company name (optional)<input type="text" name="company_name"></label>
+          <label>Contact name<input type="text" name="contact_name" required></label>
+          <label class="full">Full address<input type="text" name="address"></label>
+          <label>Region<select name="region">
+            <option value="">Select region</option>
+            <option>Greater Accra</option><option>Ashanti</option><option>Western</option><option>Western North</option>
+            <option>Central</option><option>Eastern</option><option>Volta</option><option>Oti</option>
+            <option>Northern</option><option>Savannah</option><option>North East</option><option>Upper East</option>
+            <option>Upper West</option><option>Bono</option><option>Bono East</option><option>Ahafo</option>
+          </select></label>
           <label>Phone<input type="tel" name="phone" inputmode="tel"></label>
+          <label>Alternative phone<input type="tel" name="alt_phone" inputmode="tel"></label>
           <label>Customer type<select name="customer_type">
             <option>Retailer</option><option>Market trader</option><option>Bakery</option><option>Hotel or restaurant</option><option>Individual</option><option selected>Other</option>
           </select></label>
           <label>Credit limit (GH₵, optional)<input type="number" min="0" step="0.01" name="credit_limit" inputmode="decimal"></label>
-          <label class="full">Address<input type="text" name="address"></label>
+          <label class="full">Notes<textarea name="notes" rows="2"></textarea></label>
         </div>
         <div class="actions"><button class="btn" type="submit" id="custSubmit">Save customer</button>
           <button class="btn secondary hidden" type="button" id="custCancel">Cancel</button></div>
@@ -3239,7 +3249,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     const [cust, invs, pays, crates, owed] = await Promise.all([
-      client.from('customers').select('id, name, phone, address, customer_type, credit_limit').eq('id', id).single(),
+      client.from('customers').select('id, name, company_name, contact_name, phone, alt_phone, address, region, notes, customer_type, credit_limit').eq('id', id).single(),
       client.from('v_invoice_balance')
         .select('invoice_id, invoice_no, customer_id, invoice_date, due_date, status, total, paid, balance')
         .eq('customer_id', id).order('invoice_date', { ascending: false }),
@@ -3270,8 +3280,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     h.textContent = c.name;
     box.appendChild(h);
     box.appendChild(infoRow('Type', c.customer_type));
+    if (c.company_name) box.appendChild(infoRow('Company', c.company_name));
+    if (c.contact_name) box.appendChild(infoRow('Contact', c.contact_name));
     box.appendChild(infoRow('Phone', c.phone || 'Not recorded'));
+    if (c.alt_phone) box.appendChild(infoRow('Alternative phone', c.alt_phone));
     box.appendChild(infoRow('Address', c.address || 'Not recorded'));
+    if (c.region) box.appendChild(infoRow('Region', c.region));
+    if (c.notes) box.appendChild(infoRow('Notes', c.notes));
     box.appendChild(infoRow('Credit limit', c.credit_limit == null ? 'None set' : money(c.credit_limit)));
 
     const bal = Number(owed.data ? owed.data.owed : 0);
@@ -3302,11 +3317,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   function startEditCustomer(c) {
     const form = $('#custForm');
     form.reset();
-    form.elements.name.value = c.name || '';
+    form.elements.company_name.value = c.company_name || '';
+    form.elements.contact_name.value = c.contact_name || c.name || '';
+    form.elements.address.value = c.address || '';
+    form.elements.region.value = c.region || '';
     form.elements.phone.value = c.phone || '';
+    form.elements.alt_phone.value = c.alt_phone || '';
     form.elements.customer_type.value = c.customer_type || 'Other';
     form.elements.credit_limit.value = c.credit_limit ?? '';
-    form.elements.address.value = c.address || '';
+    form.elements.notes.value = c.notes || '';
     form.dataset.editId = c.id;
     $('#custHeading').textContent = 'Edit customer';
     $('#custSubmit').textContent = 'Save changes';
@@ -3332,7 +3351,18 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const msg = $('#custMsg');
     if (!navigator.onLine) { flash(msg, friendly(new Error('Failed to fetch')), false); return; }
     const v = cleanPayload(form);
-    const fields = { name: v.name, phone: v.phone, customer_type: v.customer_type, address: v.address, credit_limit: v.credit_limit };
+    const fields = {
+      name: v.company_name || v.contact_name,
+      company_name: v.company_name,
+      contact_name: v.contact_name,
+      address: v.address,
+      region: v.region,
+      phone: v.phone,
+      alt_phone: v.alt_phone,
+      customer_type: v.customer_type,
+      credit_limit: v.credit_limit,
+      notes: v.notes
+    };
     const editId = form.dataset.editId;
     const { error } = editId
       ? await client.from('customers').update(fields).eq('id', editId)
