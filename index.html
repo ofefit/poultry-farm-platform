@@ -275,11 +275,74 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <label>Unit<input type="text" name="unit" placeholder="ml, g, doses" required></label>
         <label>Lot number<input type="text" name="lot_number"></label>
         <label>Expiry date<input type="date" name="expiry_date"></label>
+        <label>Prescribed at vet visit (optional)<select id="medVet" name="vet_visit_id"></select></label>
       </div>
       <p class="muted">Eggs and birds from this coop cannot be sold until the withdrawal period set for this medicine has passed.</p>
       <div class="actions"><button class="btn" type="submit">Save medicine record</button></div>
       <div class="msg" data-msg></div>
     </form>
+
+    <div data-check-only>
+      <h2 style="margin-top:28px">Vet visits</h2>
+      <p class="muted">Record each visit by a vet or clinic: what they found, the results, the work done, and when the report is due. Visible to admin, manager and director. Visits cannot be deleted.</p>
+      <form data-form="vet">
+        <div class="grid">
+          <label>Visit date<input type="date" name="visit_on" required></label>
+          <label>Time<input type="time" name="visit_time"></label>
+          <label>Clinic<input type="text" name="clinic_name" required placeholder="Name of the vet clinic"></label>
+          <label>Vet or doctor<input type="text" name="vet_name" placeholder="Name of the vet"></label>
+          <label>Coop visited<select id="vetCoop" name="coop_id"></select></label>
+          <label>Reason for visit<input type="text" name="reason" placeholder="e.g. drop in lay, deaths, routine check"></label>
+          <label data-money-write>Fee paid (GHS)<input type="number" min="0" step="0.01" name="fee_amount" inputmode="decimal" placeholder="Leave blank if none"></label>
+          <label data-money-write>Clinic's supplier record<select name="supplier_id" class="supplierSelect"></select></label>
+        </div>
+        <label>Findings<textarea name="findings" rows="3"></textarea></label>
+        <label>Results (lab or test results)<textarea name="results" rows="2"></textarea></label>
+        <label>Work completed<textarea name="work_completed" rows="2"></textarea></label>
+        <div class="grid">
+          <label><input type="checkbox" name="report_received"> Report received</label>
+          <label>Date report received<input type="date" name="report_received_on"></label>
+          <label>Follow-up visit date<input type="date" name="follow_up_on"></label>
+        </div>
+        <label>Notes<textarea name="notes" rows="2"></textarea></label>
+        <div class="actions"><button class="btn" type="submit">Save vet visit</button></div>
+        <div class="msg" data-msg></div>
+      </form>
+
+      <h2 style="margin-top:20px">Recent vet visits</h2>
+      <div class="msg" id="vetMsg"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Time</th><th>Clinic</th><th>Vet</th><th>Coop</th><th>Reason</th><th>Findings</th><th>Results</th><th>Work completed</th><th>Report</th><th>Follow-up</th><th></th></tr></thead>
+          <tbody id="vetBody"></tbody>
+        </table>
+      </div>
+      <div id="vetTrend"></div>
+
+      <h2 style="margin-top:28px">Lab samples</h2>
+      <p class="muted">Post-mortem, faecal, blood, water or feed samples sent to a lab. Record the result when it comes back.</p>
+      <form data-form="lab">
+        <div class="grid">
+          <label>Date sent<input type="date" name="sent_on" required></label>
+          <label>Coop<select name="coop_id" class="coopSelect" required></select></label>
+          <label>Sample<select name="sample_type" required>
+            <option>Post-mortem</option><option>Faecal</option><option>Blood</option><option>Water</option><option>Feed</option><option>Other</option>
+          </select></label>
+          <label>Sent to (lab)<input type="text" name="sent_to" required placeholder="Name of the lab"></label>
+          <label>From vet visit<select id="labVet" name="vet_visit_id"></select></label>
+        </div>
+        <label>Notes<textarea name="notes" rows="2"></textarea></label>
+        <div class="actions"><button class="btn" type="submit">Save lab sample</button></div>
+        <div class="msg" data-msg></div>
+      </form>
+      <div class="msg" id="labMsg"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Sent</th><th>Coop</th><th>Sample</th><th>Lab</th><th>Result</th><th>Result date</th><th></th></tr></thead>
+          <tbody id="labBody"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <!-- Today -->
@@ -2285,6 +2348,197 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       tr.appendChild(tdAct);
       body.appendChild(tr);
     });
+  }
+
+  // ---------- Vet visits (on the Medicine tab) ----------
+  async function saveVetVisit(form, msg) {
+    const v = cleanPayload(form);
+    v.report_received = form.elements.report_received.checked;
+    if (!v.report_received) v.report_received_on = null;
+    const supplierId = v.supplier_id || null;
+    delete v.supplier_id;
+    const fee = Number(v.fee_amount || 0);
+    let expenseId = null;
+    if (fee > 0) {
+      if (!['admin', 'accountant'].includes(profile.role)) {
+        flash(msg, 'Only the administrator or accountant can record a vet fee.', false); return;
+      }
+      if (!supplierId) { flash(msg, 'Choose the clinic\'s supplier record for the fee.', false); return; }
+      if (!navigator.onLine) { flash(msg, 'Recording a vet fee needs an internet connection.', false); return; }
+      expenseId = crypto.randomUUID();
+      const { error: expError } = await client.from('expenses').insert({
+        id: expenseId,
+        expense_date: v.visit_on,
+        category: 'Medicine and vaccines',
+        cost_centre: 'shared',
+        description: 'Vet visit fee: ' + v.clinic_name + ' (' + v.visit_on + ')',
+        amount: fee,
+        supplier_id: supplierId
+      });
+      if (expError) { flash(msg, friendly(expError), false); return; }
+      v.fee_expense_id = expenseId;
+    } else {
+      delete v.fee_amount;
+    }
+    const btn = $('button[type="submit"]', form);
+    btn.disabled = true;
+    const result = await saveRecord('vet_visits', v);
+    btn.disabled = false;
+    if (!result.ok) {
+      if (expenseId) await client.from('expenses').delete().eq('id', expenseId);
+      flash(msg, friendly(result.error), false); return;
+    }
+    if (expenseId) loadMoneyRefs();
+    flash(msg, result.queued
+      ? 'Saved on this phone. It will upload when you are back online.'
+      : 'Vet visit saved.', true);
+    form.reset();
+    form.elements.visit_on.value = todayISO();
+    if (result.queued) updateSyncBar();
+    loadVetVisits();
+  }
+
+  async function loadVetVisits() {
+    const form = $('form[data-form="vet"]');
+    const msg = $('#vetMsg');
+    const body = $('#vetBody');
+    if (!form.elements.visit_on.value) form.elements.visit_on.value = todayISO();
+    const coopSel = $('#vetCoop');
+    coopSel.innerHTML = '';
+    coopSel.add(new Option('Whole farm', ''));
+    coops.forEach(c => coopSel.add(new Option(c.code + ' · ' + (c.name || ''), c.id)));
+    body.innerHTML = '';
+    msg.className = 'msg';
+    if (!navigator.onLine) { flash(msg, 'Vet visits need an internet connection to show.', false); return; }
+    const { data, error } = await client.from('vet_visits').select('*')
+      .order('visit_on', { ascending: false }).order('entered_at', { ascending: false }).limit(200);
+    if (error) { flash(msg, friendly(error), false); return; }
+    const medVet = $('#medVet');
+    medVet.innerHTML = '';
+    medVet.add(new Option('Not from a vet visit', ''));
+    data.forEach(v => medVet.add(new Option(v.visit_on + ' · ' + v.clinic_name + (v.coop_id ? '' : ' · whole farm'), v.id)));
+    const labVet = $('#labVet');
+    labVet.innerHTML = '';
+    labVet.add(new Option('Not from a vet visit', ''));
+    data.forEach(v => labVet.add(new Option(v.visit_on + ' · ' + v.clinic_name, v.id)));
+    if (!data.length) { emptyRow(body, 12, 'No vet visits recorded yet.'); loadLabSamples(); return; }
+    const canMark = ['admin', 'manager'].includes(profile.role);
+    data.forEach(v => {
+      const tr = document.createElement('tr');
+      const coop = v.coop_id ? ((coops.find(c => c.id === v.coop_id) || {}).code || '') : 'Whole farm';
+      [v.visit_on, v.visit_time ? v.visit_time.slice(0, 5) : '', v.clinic_name, v.vet_name ?? '', coop,
+        v.reason ?? '', v.findings ?? '', v.results ?? '', v.work_completed ?? '']
+        .forEach(x => tr.appendChild(cell(x)));
+      tr.appendChild(cell(v.report_received ? 'Received ' + (v.report_received_on || '') : 'Not yet'));
+      tr.appendChild(cell(v.follow_up_on ? v.follow_up_on + (v.follow_up_done ? ' (done)' : '') : ''));
+      const td = document.createElement('td');
+      if (!v.report_received && canMark) td.appendChild(button('Report received', () => markVetReport(v.id)));
+      if (v.follow_up_on && !v.follow_up_done && canMark) td.appendChild(button('Follow-up done', () => markVetFollowUp(v.id)));
+      td.appendChild(button('Trend', () => showVetTrend(v.id, v.visit_on + ' · ' + v.clinic_name)));
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+    loadLabSamples();
+  }
+
+  async function markVetFollowUp(id) {
+    const msg = $('#vetMsg');
+    if (!navigator.onLine) { flash(msg, 'This needs an internet connection.', false); return; }
+    const { error } = await client.from('vet_visits').update({ follow_up_done: true }).eq('id', id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Follow-up marked as done.', true);
+    loadVetVisits();
+  }
+
+  // Deaths, eggs and feed per day for the 14 days before and after a visit.
+  async function showVetTrend(id, label) {
+    const box = $('#vetTrend');
+    box.innerHTML = '';
+    if (!navigator.onLine) { box.textContent = 'The trend needs an internet connection.'; return; }
+    const { data, error } = await client.rpc('vet_visit_trend', { p_visit_id: id });
+    if (error) { box.textContent = friendly(error); return; }
+    const h = document.createElement('h2');
+    h.textContent = 'Trend around: ' + label;
+    box.appendChild(h);
+    const wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>Period</th><th>Deaths (total)</th><th>Deaths a day</th><th>Eggs a day</th><th>Feed kg a day</th></tr></thead>';
+    const tbody = document.createElement('tbody');
+    data.forEach(r => {
+      const tr = document.createElement('tr');
+      [r.period + (r.complete ? '' : ' (still running)'), r.deaths_total, r.deaths_per_day, r.eggs_per_day, r.feed_kg_per_day]
+        .forEach(x => tr.appendChild(cell(x ?? '')));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    box.appendChild(wrap);
+    const note = document.createElement('p');
+    note.className = 'muted';
+    note.textContent = 'Compare deaths and output before and after the visit. Treatment may take a few days to show. Figures for a period still running are not complete.';
+    box.appendChild(note);
+  }
+
+  async function saveLabSample(form, msg) {
+    const v = cleanPayload(form);
+    const btn = $('button[type="submit"]', form);
+    btn.disabled = true;
+    const result = await saveRecord('lab_samples', v);
+    btn.disabled = false;
+    if (!result.ok) { flash(msg, friendly(result.error), false); return; }
+    flash(msg, result.queued
+      ? 'Saved on this phone. It will upload when you are back online.'
+      : 'Lab sample saved.', true);
+    form.reset();
+    form.elements.sent_on.value = todayISO();
+    if (result.queued) updateSyncBar();
+    loadLabSamples();
+  }
+
+  async function loadLabSamples() {
+    const body = $('#labBody');
+    const msg = $('#labMsg');
+    if (!$('form[data-form="lab"]').elements.sent_on.value) $('form[data-form="lab"]').elements.sent_on.value = todayISO();
+    body.innerHTML = '';
+    if (!navigator.onLine) { flash(msg, 'Lab samples need an internet connection to show.', false); return; }
+    const { data, error } = await client.from('lab_samples').select('*')
+      .order('sent_on', { ascending: false }).order('entered_at', { ascending: false }).limit(200);
+    if (error) { flash(msg, friendly(error), false); return; }
+    msg.className = 'msg';
+    if (!data.length) { emptyRow(body, 7, 'No lab samples recorded yet.'); return; }
+    const canMark = ['admin', 'manager'].includes(profile.role);
+    data.forEach(s => {
+      const tr = document.createElement('tr');
+      const coop = (coops.find(c => c.id === s.coop_id) || {}).code || '';
+      [s.sent_on, coop, s.sample_type, s.sent_to, s.result ?? 'Waiting', s.result_on ?? '']
+        .forEach(x => tr.appendChild(cell(x)));
+      const td = document.createElement('td');
+      if (!s.result && canMark) td.appendChild(button('Record result', () => markLabResult(s.id)));
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+  }
+
+  async function markLabResult(id) {
+    const msg = $('#labMsg');
+    const text = window.prompt('Result from the lab:');
+    if (!text || !text.trim()) return;
+    if (!navigator.onLine) { flash(msg, 'This needs an internet connection.', false); return; }
+    const { error } = await client.from('lab_samples').update({ result: text.trim(), result_on: todayISO() }).eq('id', id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Lab result saved.', true);
+    loadLabSamples();
+  }
+
+  async function markVetReport(id) {
+    const msg = $('#vetMsg');
+    if (!navigator.onLine) { flash(msg, 'This needs an internet connection.', false); return; }
+    const { error } = await client.from('vet_visits')
+      .update({ report_received: true, report_received_on: todayISO() }).eq('id', id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Report marked as received.', true);
+    loadVetVisits();
   }
 
   async function updateMedicine(id, changes, doneText) {
@@ -4714,6 +4968,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (kind === 'flock') { await saveFlock(form, msg); return; }
       if (kind === 'handler') { await saveHandler(form, msg); return; }
       if (kind === 'new-medicine') { await saveMedicine(form, msg); return; }
+      if (kind === 'vet') { await saveVetVisit(form, msg); return; }
+      if (kind === 'lab') { await saveLabSample(form, msg); return; }
 
       if (kind === 'daily' && form.dataset.existingId) { await updateDailyCheck(form, msg); return; }
 
@@ -5878,6 +6134,26 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         }
       });
 
+      // Vet visits: report still not received after 7 days, follow-up due within 7 days.
+      const vetOpen = await client.from('vet_visits')
+        .select('clinic_name, visit_on, report_received, follow_up_on, follow_up_done')
+        .or('report_received.eq.false,follow_up_done.eq.false');
+      (vetOpen.data || []).forEach(v => {
+        if (!v.report_received && v.visit_on < past) {
+          add('Vet report from ' + v.clinic_name + ' (visit ' + v.visit_on + ') has not been received.');
+        }
+        if (v.follow_up_on && !v.follow_up_done && v.follow_up_on <= shiftDate(today, 7)) {
+          add('Vet follow-up with ' + v.clinic_name + ' due ' + v.follow_up_on + '.');
+        }
+      });
+
+      // Lab samples: no result 14 days after sending.
+      const labOpen = await client.from('lab_samples').select('sent_on, sample_type, sent_to, coop_id')
+        .is('result', null).lte('sent_on', shiftDate(today, -14));
+      (labOpen.data || []).forEach(s => {
+        add(s.sample_type + ' sample from ' + codeOf(s.coop_id) + ' sent to ' + s.sent_to + ' on ' + s.sent_on + ' has no result yet.');
+      });
+
       withdrawals.forEach(w => {
         const what = w.birdType === 'layer' ? 'Eggs' : 'Birds';
         add(w.coop + ' · ' + w.medicine + ': ' + what + ' cannot be sold until ' + w.until + '.');
@@ -6823,6 +7099,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'summary') loadFarmSummary();
       if (tab === 'round') loadRound();
       if (tab === 'medicine-list') loadProgramme();
+      if (tab === 'medicine' && ['admin', 'manager', 'director'].includes(profile.role)) loadVetVisits();
+      if (tab === 'medicine' && ['admin', 'accountant'].includes(profile.role)) loadMoneyRefs();
       if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
       if (tab === 'accounts') loadMoneyRefs();
       if (tab === 'users') loadStaff();
