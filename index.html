@@ -42,8 +42,39 @@ textarea{min-height:70px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-#roundBody td{min-width:96px}
-#roundBody input,#roundBody select{min-width:84px;width:100%;box-sizing:border-box}
+/* Daily round: each coop is a card of two rows on a wide screen, four columns on a phone */
+.table-wrap:has(#roundBody) table{display:block}
+#roundBody{display:block}
+#roundBody thead{display:none}
+#roundBody tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
+@media (min-width:700px){#roundBody tr{grid-template-columns:repeat(8,minmax(0,1fr))}}
+#roundBody td{display:flex;flex-direction:column;min-width:0;padding:0;border:0;font-size:14px}
+#roundBody td::before{content:attr(data-label);font-size:11px;opacity:.7;text-transform:uppercase}
+#roundBody td input,#roundBody td select{width:100%;min-width:0;box-sizing:border-box;padding:6px 4px;font-size:14px}
+#roundBody input[type=number]{-moz-appearance:textfield;appearance:textfield}
+#roundBody input[type=number]::-webkit-inner-spin-button,#roundBody input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#roundBody td:nth-child(1){order:1;font-weight:600}
+#roundBody td:nth-child(2){order:2}
+#roundBody td:nth-child(3){order:3}
+#roundBody td:nth-child(11){order:4}
+#roundBody td:nth-child(4){order:5}
+#roundBody td:nth-child(5){order:6}
+#roundBody td:nth-child(6){order:7}
+#roundBody td:nth-child(7){order:8}
+#roundBody td:nth-child(8){order:9}
+#roundBody td:nth-child(9){order:10}
+#roundBody td:nth-child(10){order:11}
+#roundBody td:nth-child(12){order:12}
+@media (min-width:700px){
+  #roundBody td:nth-child(2){grid-column:span 3}
+  #roundBody td:nth-child(3){grid-column:span 2}
+  #roundBody td:nth-child(11){grid-column:span 2}
+}
+@media (max-width:699px){
+  #roundBody td:nth-child(2){grid-column:span 3}
+  #roundBody td:nth-child(3){grid-column:span 2}
+  #roundBody td:nth-child(11){grid-column:span 2}
+}
 .table-wrap{overflow-x:auto}
 .hidden{display:none !important}
 #login{max-width:380px;margin:48px auto;padding:0 16px}
@@ -4943,6 +4974,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const locked = !changeable;
       tr.querySelectorAll('input, select').forEach(el => { el.disabled = locked; });
       if (locked) tr.style.opacity = '0.55';
+      const labels = ['Coop', 'Status', 'Handler', 'Temp AM (°C)', 'Temp PM (°C)', 'Feed (kg)', 'Feed type', 'Water (L)', 'Eggs', 'Lay %', 'Deaths', 'Notes'];
+      tr.querySelectorAll('td').forEach((td, i) => { td.dataset.label = labels[i] || ''; });
       body.appendChild(tr);
       updateLay(tr);
     });
