@@ -740,7 +740,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <h2 style="margin-top:20px">Customers</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Owes</th><th>Crates owed</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Owes</th><th></th></tr></thead>
           <tbody id="custBody"></tbody>
         </table>
       </div>
@@ -758,7 +758,6 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <label>Invoice date<input type="date" name="invoice_date" required></label>
           <label>Due date<input type="date" name="due_date" required></label>
           <label>Crates delivered<input type="number" min="0" step="1" name="crates_out" inputmode="numeric"></label>
-          <label>Crates returned<input type="number" min="0" step="1" name="crates_in" inputmode="numeric"></label>
           <label class="full">Notes<input type="text" name="notes"></label>
         </div>
         <h2 style="margin-top:16px;font-size:15px">Items</h2>
@@ -823,7 +822,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <h2>Who owes money</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Customer</th><th>Phone</th><th>Owes</th><th>Crates owed</th></tr></thead>
+        <thead><tr><th>Customer</th><th>Phone</th><th>Owes</th></tr></thead>
         <tbody id="custOwedBody"></tbody>
       </table>
     </div>
@@ -1011,11 +1010,37 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <label>Date counted<input type="date" name="counted_on" required></label>
         <label>Full crates (30 eggs each)<input type="number" min="0" step="1" name="crates_counted" required inputmode="numeric"></label>
         <label>Loose eggs<input type="number" min="0" step="1" name="loose_counted" value="0" inputmode="numeric"></label>
+        <label>Empty crates in store<input type="number" min="0" step="1" name="empty_crates_counted" inputmode="numeric"></label>
         <label class="full">Notes<input type="text" name="notes"></label>
       </div>
       <div class="actions"><button class="btn" type="submit">Save egg count</button></div>
       <div class="msg" id="eggCountMsg"></div>
     </form>
+
+    <div data-finance-only>
+      <h2 style="margin-top:20px">Crates</h2>
+      <p class="muted">Crates are disposable and are never returned, for biosecurity. Bought from suppliers, packed with eggs, and sent out with sales. The reconciliation checks the empty crates counted in the egg store against what should be there.</p>
+      <div class="grid">
+        <label>From<input type="date" id="crateFrom"></label>
+        <label>To<input type="date" id="crateTo"></label>
+      </div>
+      <div class="actions"><button class="btn" type="button" id="crateShow">Show</button></div>
+      <div class="msg" id="crateMsg"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Bought</th><th>Packed</th><th>Sent out</th></tr></thead>
+          <tbody id="crateBody"></tbody>
+        </table>
+      </div>
+      <h2 style="margin-top:20px">Empty crate reconciliation</h2>
+      <p class="muted">Each count is compared with the previous count, plus crates bought, minus crates packed. A difference other than 0 means breakage, loss or a counting mistake.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Previous count</th><th>Counted on</th><th>Previous empty</th><th>Counted empty</th><th>Bought</th><th>Packed</th><th>Expected</th><th>Difference</th></tr></thead>
+          <tbody id="crateRecBody"></tbody>
+        </table>
+      </div>
+    </div>
 
     <h2 style="margin-top:20px">Egg losses</h2>
     <p class="muted">Record eggs that are broken, used on the farm, spoiled, or suspected stolen. Each loss needs a reason.</p>
@@ -2746,18 +2771,16 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   // Customers
   async function loadCustomers() {
-    const [list, owed, crates] = await Promise.all([
+    const [list, owed] = await Promise.all([
       client.from('customers').select('id, name, phone, customer_type, address, credit_limit').order('name'),
-      client.from('v_customer_balance').select('customer_id, owed'),
-      client.from('v_crate_balance').select('customer_id, crates_owed')
+      client.from('v_customer_balance').select('customer_id, owed')
     ]);
-    const err = list.error || owed.error || crates.error;
+    const err = list.error || owed.error;
     if (err) throw err;
     const owedBy = Object.fromEntries(owed.data.map(x => [x.customer_id, Number(x.owed)]));
-    const cratesBy = Object.fromEntries(crates.data.map(x => [x.customer_id, x.crates_owed]));
     const body = $('#custBody');
     body.innerHTML = '';
-    if (!list.data.length) { emptyRow(body, 6, 'No customers yet.'); return; }
+    if (!list.data.length) { emptyRow(body, 5, 'No customers yet.'); return; }
     list.data.forEach(c => {
       const tr = document.createElement('tr');
       const nameTd = document.createElement('td');
@@ -2767,7 +2790,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       nameLink.addEventListener('click', (e) => { e.preventDefault(); openCustomerProfile(c.id); });
       nameTd.appendChild(nameLink);
       tr.appendChild(nameTd);
-      [c.customer_type, c.phone, money(owedBy[c.id] || 0), cratesBy[c.id] ?? 0].forEach(v => tr.appendChild(cell(v)));
+      [c.customer_type, c.phone, money(owedBy[c.id] || 0)].forEach(v => tr.appendChild(cell(v)));
       const td = document.createElement('td');
       td.appendChild(button('Edit', () => startEditCustomer(c)));
       tr.appendChild(td);
@@ -2828,7 +2851,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         .eq('customer_id', id).order('invoice_date', { ascending: false }),
       client.from('payments').select('id, payment_date, amount, method, reference, account_id')
         .eq('customer_id', id).order('payment_date', { ascending: false }),
-      client.from('crate_movements').select('movement_date, crates_out, crates_in, notes')
+      client.from('crate_movements').select('movement_date, crates_out, notes')
         .eq('customer_id', id).order('movement_date', { ascending: false }),
       client.from('v_customer_balance').select('owed').eq('customer_id', id).maybeSingle()
     ]);
@@ -2860,8 +2883,6 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const bal = Number(owed.data ? owed.data.owed : 0);
     box.appendChild(infoRow('Balance',
       bal < 0 ? 'Credit held: ' + money(-bal) : (bal === 0 ? 'Nothing owing' : 'Owes ' + money(bal))));
-    const cratesOwed = crates.data.reduce((s, x) => s + Number(x.crates_out || 0) - Number(x.crates_in || 0), 0);
-    box.appendChild(infoRow('Crates owed', cratesOwed));
 
     box.appendChild(sectionTitle('Open invoices'));
     box.appendChild(invoiceTable(invs.data.filter(r => r.status === 'open' && Number(r.balance) > 0), id, 'No open invoices.'));
@@ -2878,8 +2899,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       'No payments yet.'));
 
     box.appendChild(sectionTitle('Crate movements'));
-    box.appendChild(simpleTable(['Date', 'Delivered', 'Returned', 'Notes'],
-      crates.data.map(x => [x.movement_date, x.crates_out, x.crates_in, x.notes || '']),
+    box.appendChild(simpleTable(['Date', 'Delivered', 'Notes'],
+      crates.data.map(x => [x.movement_date, x.crates_out, x.notes || '']),
       'No crate movements yet.'));
   }
 
@@ -3073,11 +3094,10 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     }
 
     const out = Number(v.crates_out || 0);
-    const back = Number(v.crates_in || 0);
-    if (out || back) {
+    if (out) {
       const { error: crateErr } = await client.from('crate_movements').insert({
         customer_id: v.customer_id, movement_date: v.invoice_date,
-        crates_out: out, crates_in: back, invoice_id: inv.id, notes: 'With invoice ' + inv.invoice_no
+        crates_out: out, crates_in: 0, invoice_id: inv.id, notes: 'With invoice ' + inv.invoice_no
       });
       if (crateErr) { flash(msg, 'Invoice ' + inv.invoice_no + ' saved, but the crate count was not: ' + friendly(crateErr), false); return; }
     }
@@ -3357,10 +3377,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       'No payments applied yet.'));
 
     const out = crates.data.reduce((s, x) => s + Number(x.crates_out || 0), 0);
-    const back = crates.data.reduce((s, x) => s + Number(x.crates_in || 0), 0);
     box.appendChild(sectionTitle('Crates'));
     box.appendChild(infoRow('Delivered with this invoice', out));
-    box.appendChild(infoRow('Returned with this invoice', back));
 
     if (r.status !== 'void') {
       const act = document.createElement('div');
@@ -3538,26 +3556,24 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
   // Receivables and ageing
   async function loadReceivables() {
-    const [owed, crates, open] = await Promise.all([
+    const [owed, open] = await Promise.all([
       client.from('v_customer_balance').select('customer_id, name, owed').order('owed', { ascending: false }),
-      client.from('v_crate_balance').select('customer_id, crates_owed'),
       client.from('v_invoice_balance').select('invoice_id, invoice_no, customer_id, invoice_date, due_date, status, total, paid, balance')
         .eq('status', 'open').gt('balance', 0).order('due_date')
     ]);
-    const err = owed.error || crates.error || open.error;
+    const err = owed.error || open.error;
     if (err) throw err;
 
-    const cratesBy = Object.fromEntries(crates.data.map(x => [x.customer_id, x.crates_owed]));
     const custBody = $('#custOwedBody');
     custBody.innerHTML = '';
     const owing = owed.data.filter(r => Number(r.owed) !== 0);
-    if (!owing.length) emptyRow(custBody, 4, 'Nobody owes money right now.');
+    if (!owing.length) emptyRow(custBody, 3, 'Nobody owes money right now.');
     owing.forEach(r => {
       const tr = document.createElement('tr');
       const cust = finCustomers.find(c => c.id === r.customer_id);
       tr.appendChild(cell(r.name));
       tr.appendChild(phoneCell(cust ? cust.phone : null));
-      [money(r.owed), cratesBy[r.customer_id] ?? 0].forEach(v => tr.appendChild(cell(v)));
+      [money(r.owed)].forEach(v => tr.appendChild(cell(v)));
       custBody.appendChild(tr);
     });
 
@@ -3913,9 +3929,11 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       counted_on: v.counted_on,
       crates_counted: Number(v.crates_counted),
       loose_counted: Number(v.loose_counted || 0),
+      empty_crates_counted: numOrBlank(v.empty_crates_counted),
       notes: v.notes || null
     });
     if (error) { flash(msg, friendly(error), false); return; }
+    form.elements.empty_crates_counted.value = '';
     form.elements.crates_counted.value = '';
     form.elements.loose_counted.value = '0';
     form.elements.notes.value = '';
@@ -4462,8 +4480,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       original_on: v.original_on || null,
       responsible_id: v.responsible_id,
       checker_id: profile.id,
-      recorded_value: numOrNull(v.recorded_value),
-      found_value: numOrNull(v.found_value),
+      recorded_value: numOrBlank(v.recorded_value),
+      found_value: numOrBlank(v.found_value),
       outcome: v.outcome,
       explanation: v.explanation || null
     };
@@ -4592,6 +4610,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   const sumOf = (rows, key) => rows.reduce((s, r) => s + Number(r[key] || 0), 0);
   const round1 = (x) => Math.round(x * 10) / 10;
   const numOrNull = (v) => (v === null || v === undefined) ? null : Number(v);
+  // Blank form fields stay empty (null). Number('') would turn them into 0.
+  const numOrBlank = (v) => (v === null || v === undefined || v === '') ? null : Number(v);
 
   function roundNumber(name) {
     const el = document.createElement('input');
@@ -5291,8 +5311,50 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     });
   }
 
+  // ---------- Crates: bought, packed, sent out, and the empty crate count ----------
+  async function loadCrates() {
+    const msg = $('#crateMsg');
+    const body = $('#crateBody');
+    const recBody = $('#crateRecBody');
+    msg.className = 'msg';
+    body.innerHTML = '';
+    recBody.innerHTML = '';
+    const today = todayISO();
+    if (!$('#crateTo').value) $('#crateTo').value = today;
+    if (!$('#crateFrom').value) $('#crateFrom').value = shiftDate(today, -30);
+    const from = $('#crateFrom').value;
+    const to = $('#crateTo').value;
+    if (!navigator.onLine) { flash(msg, 'Crate totals need an internet connection.', false); return; }
+    try {
+      const [sum, rec] = await Promise.all([
+        client.rpc('crate_summary', { p_from: from, p_to: to }),
+        client.from('v_crate_reconciliation').select('*').order('counted_on', { ascending: false }).limit(200)
+      ]);
+      if (sum.error) throw sum.error;
+      if (rec.error) throw rec.error;
+      const s = sum.data[0];
+      const tr = document.createElement('tr');
+      [s.purchased, s.packed, s.sent_out].forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+
+      const rows = rec.data.filter(r => r.counted_on >= from && r.counted_on <= to);
+      if (!rows.length) emptyRow(recBody, 8, 'No empty crate counts in this period yet.');
+      rows.forEach(r => {
+        const row = document.createElement('tr');
+        [r.since, r.counted_on, r.prev_empty, r.counted_empty, r.bought, r.packed,
+          r.expected_empty, r.difference].forEach(v => row.appendChild(cell(v)));
+        recBody.appendChild(row);
+      });
+      msg.textContent = 'Totals for ' + from + ' to ' + to + '.';
+    } catch (e) {
+      flash(msg, friendly(e), false);
+    }
+  }
+  $('#crateShow').addEventListener('click', loadCrates);
+
   async function loadCountTab() {
     const today = todayISO();
+    loadCrates();
     const countDate = $('#countForm input[name="counted_on"]');
     if (!countDate.value) countDate.value = today;
     $('#eggCountForm input[name="counted_on"]').value ||= today;
@@ -6586,18 +6648,16 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       };
     },
     customers: async () => {
-      const [list, owed, crates] = await Promise.all([
+      const [list, owed] = await Promise.all([
         fetchAll(() => client.from('customers').select('id, name, customer_type, phone, address, credit_limit').order('name')),
-        fetchAll(() => client.from('v_customer_balance').select('customer_id, owed')),
-        fetchAll(() => client.from('v_crate_balance').select('customer_id, crates_owed'))
+        fetchAll(() => client.from('v_customer_balance').select('customer_id, owed'))
       ]);
       const owedBy = Object.fromEntries(owed.map(x => [x.customer_id, x.owed]));
-      const cratesBy = Object.fromEntries(crates.map(x => [x.customer_id, x.crates_owed]));
       return {
         name: 'customers',
-        headers: ['Name', 'Type', 'Phone', 'Address', 'Credit limit (GHS)', 'Owes (GHS)', 'Crates owed'],
+        headers: ['Name', 'Type', 'Phone', 'Address', 'Credit limit (GHS)', 'Owes (GHS)'],
         rows: list.map(c => [c.name, c.customer_type, c.phone, c.address, c.credit_limit,
-          owedBy[c.id] ?? 0, cratesBy[c.id] ?? 0])
+          owedBy[c.id] ?? 0])
       };
     },
     sales: async () => {
