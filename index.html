@@ -1294,7 +1294,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
           <label>Supplier<select name="supplier_id" class="supplierSelect"></select></label>
           <label>Paid from<select name="account_id" class="accountSelect"></select></label>
           <label>Amount<input type="number" min="0.01" step="0.01" name="amount" required inputmode="decimal"></label>
-          <label class="full">Description<input type="text" name="description" required></label>
+          <label class="full">Description (optional)<input type="text" name="description" placeholder="Leave blank to use the category"></label>
           <label>Receipt or MoMo reference<input type="text" name="reference"></label>
         </div>
         <div class="actions"><button class="btn" type="submit">Save expense</button></div>
@@ -6862,7 +6862,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       supplier_id: v.supplier_id,
       account_id: v.account_id,
       amount: Number(v.amount),
-      description: v.description,
+      description: v.description || v.category,
       reference: v.reference
     });
     if (error) { flash(msg, friendly(error), false); return; }
