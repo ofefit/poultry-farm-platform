@@ -253,7 +253,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <section class="card" data-panel="today">
     <h2>Alerts</h2>
     <ul id="alertsList"></ul>
-    <h2 style="margin-top:20px">Recent daily summary</h2>
+    <h2 style="margin-top:20px">Daily summary</h2>
+    <p class="muted">Choose a date, or a range of dates, then press Show. For one day, fill in only From.</p>
+    <div class="grid">
+      <label>From<input type="date" id="sumFromDay"></label>
+      <label>To<input type="date" id="sumToDay"></label>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="sumDayShow">Show</button></div>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Date</th><th>Coop</th><th>Temp AM</th><th>Temp PM</th><th>Feed kg</th><th>Water L</th><th>Deaths</th><th>Eggs</th></tr></thead>
@@ -2362,23 +2368,39 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     await checkBackup();
   }
 
+  // Alerts load on their own. The daily summary loads only when a date or range is asked for.
   async function loadSummary() {
-    const body = $('#summaryBody');
-    body.innerHTML = '';
-    if (!navigator.onLine) { $('#summaryEmpty').textContent = 'Offline. The summary updates when you are back online.'; return; }
-    const { data, error } = await client
-      .from('v_daily_summary').select('*')
-      .order('record_date', { ascending: false }).limit(60);
-    if (error) { $('#summaryEmpty').textContent = friendly(error); return; }
-    $('#summaryEmpty').textContent = data.length ? '' : 'No daily records yet.';
-    data.forEach(r => {
-      const tr = document.createElement('tr');
-      [r.record_date, r.coop, r.temp_am_c, r.temp_pm_c, r.feed_kg, r.water_l, r.deaths, r.eggs]
-        .forEach(v => tr.appendChild(cell(v)));
-      body.appendChild(tr);
-    });
+    $('#summaryBody').innerHTML = '';
+    $('#summaryEmpty').textContent = 'Choose a date or range, then press Show.';
     loadAlerts();
   }
+
+  async function showDailySummary() {
+    const body = $('#summaryBody');
+    const empty = $('#summaryEmpty');
+    body.innerHTML = '';
+    const from = $('#sumFromDay').value;
+    const to = $('#sumToDay').value || from;
+    if (!from) { empty.textContent = 'Choose a date first.'; return; }
+    if (to < from) { empty.textContent = 'The To date is before the From date.'; return; }
+    if (!navigator.onLine) { empty.textContent = 'Offline. The summary needs an internet connection.'; return; }
+    empty.textContent = 'Loading...';
+    try {
+      const data = await fetchAll(() => client.from('v_daily_summary').select('*')
+        .gte('record_date', from).lte('record_date', to)
+        .order('record_date', { ascending: false }).order('coop'));
+      empty.textContent = data.length ? '' : 'No daily records between ' + from + ' and ' + to + '.';
+      data.forEach(r => {
+        const tr = document.createElement('tr');
+        [r.record_date, r.coop, r.temp_am_c, r.temp_pm_c, r.feed_kg, r.water_l, r.deaths, r.eggs]
+          .forEach(v => tr.appendChild(cell(v)));
+        body.appendChild(tr);
+      });
+    } catch (e) {
+      empty.textContent = friendly(e);
+    }
+  }
+  $('#sumDayShow').addEventListener('click', showDailySummary);
 
   // ---------- Farm summary: day, week, month or year, across all coops ----------
   const pad2 = (n) => String(n).padStart(2, '0');
