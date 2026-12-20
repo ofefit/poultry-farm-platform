@@ -42,6 +42,8 @@ textarea{min-height:70px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+#roundBody td{min-width:96px}
+#roundBody input,#roundBody select{min-width:84px;width:100%;box-sizing:border-box}
 .table-wrap{overflow-x:auto}
 .hidden{display:none !important}
 #login{max-width:380px;margin:48px auto;padding:0 16px}
@@ -85,10 +87,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <button type="button" class="tb-trigger">Daily recording ▾</button>
       <div class="tb-menu hidden">
         <button role="tab" data-tab="today" aria-selected="true">Today</button>
-        <button role="tab" data-tab="daily" aria-selected="false">Daily check</button>
         <button role="tab" data-tab="round" aria-selected="false">Daily round</button>
         <button role="tab" data-tab="mortality" aria-selected="false">Mortality</button>
-        <button role="tab" data-tab="eggs" aria-selected="false">Eggs</button>
+        <button role="tab" data-tab="eggs" aria-selected="false" data-admin-only class="hidden">Eggs</button>
         <button role="tab" data-tab="medicine" aria-selected="false">Medicine</button>
       </div>
     </div>
@@ -176,7 +177,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <!-- Daily round: every coop on one page -->
   <section class="card hidden" data-panel="round">
     <h2>Daily round</h2>
-    <p class="muted">Enter the round for every coop at once. Empty coops, and coops already recorded for this date, are greyed out. Leave a box blank if it was not measured.</p>
+    <p class="muted">Enter the day's figures for every coop at once. A coop already saved for this date can be added to by the person who saved it, today only. Eggs are counted and recorded by the administrator. Leave a box blank if it was not measured.</p>
     <div class="grid">
       <label>Date<input type="date" id="roundDate"></label>
     </div>
@@ -1026,6 +1027,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <h2 style="margin-top:20px">Still to count this week</h2>
     <p id="countDueList" class="muted"></p>
 
+    <div data-admin-only>
     <h2 style="margin-top:20px">Egg store count</h2>
     <p class="muted">Count the eggs in the store: full crates of 30, and loose eggs. Record it as you find it, without looking up the expected figure.</p>
     <form id="eggCountForm">
@@ -1040,6 +1042,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <div class="msg" id="eggCountMsg"></div>
     </form>
 
+    </div>
     <div data-finance-only>
       <h2 style="margin-top:20px">Crates</h2>
       <p class="muted">Crates are disposable and are never returned, for biosecurity. Bought from suppliers, packed with eggs, and sent out with sales. The reconciliation checks the empty crates counted in the egg store against what should be there.</p>
@@ -1065,6 +1068,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       </div>
     </div>
 
+    <div data-admin-only>
     <h2 style="margin-top:20px">Egg losses</h2>
     <p class="muted">Record eggs that are broken, used on the farm, spoiled, or suspected stolen. Each loss needs a reason.</p>
     <form id="eggLossForm">
@@ -1089,6 +1093,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <thead><tr><th>Date</th><th>Eggs</th><th>Reason</th><th>Notes</th></tr></thead>
         <tbody id="eggLossBody"></tbody>
       </table>
+    </div>
     </div>
   </section>
 
@@ -4813,11 +4818,15 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   }
 
   function updateLay(tr) {
-    const eggs = tr.querySelector('input[name="total_eggs"]').value;
+    const eggEl = tr.querySelector('input[name="total_eggs"]');
+    const eggs = eggEl ? eggEl.value : '';
     const birds = Number(tr.dataset.birds);
     tr.querySelector('.layPct').textContent = (eggs !== '' && birds > 0) ? round1(Number(eggs) / birds * 100) + '%' : '—';
   }
 
+  // Daily round: one row for each coop. Staff enter temperatures, feed, water, deaths and notes.
+  // A saved record for the date can be added to by the person who saved it (today only), and by
+  // manager and admin. Eggs are counted and recorded by the administrator only.
   async function loadRound() {
     const dateEl = $('#roundDate');
     if (!dateEl.value) dateEl.value = todayISO();
@@ -4827,17 +4836,23 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     msg.className = 'msg';
     body.innerHTML = '';
 
-    const recorded = new Set();
+    const saved = {};     // coop id -> daily check for this date
+    const eggRows = {};   // coop id -> egg collection rows for this date
+    const deathRows = {}; // coop id -> mortality rows for this date
     const birds = {};
     if (navigator.onLine) {
       try {
-        const [checks, flocks] = await Promise.all([
-          client.from('daily_checks').select('coop_id').eq('record_date', date),
-          client.from('flocks').select('id, coop_id, placed_count').eq('status', 'active')
+        const [checks, flocks, eggs, deaths] = await Promise.all([
+          client.from('daily_checks').select('*').eq('record_date', date),
+          client.from('flocks').select('id, coop_id, placed_count').eq('status', 'active'),
+          client.from('egg_collections').select('id, coop_id, total_eggs').eq('record_date', date),
+          client.from('mortality').select('id, coop_id, deaths').eq('record_date', date)
         ]);
-        if (checks.error) throw checks.error;
-        if (flocks.error) throw flocks.error;
-        checks.data.forEach(r => recorded.add(String(r.coop_id)));
+        const err = checks.error || flocks.error || eggs.error || deaths.error;
+        if (err) throw err;
+        checks.data.forEach(r => { saved[String(r.coop_id)] = r; });
+        eggs.data.forEach(r => { (eggRows[String(r.coop_id)] = eggRows[String(r.coop_id)] || []).push(r); });
+        deaths.data.forEach(r => { (deathRows[String(r.coop_id)] = deathRows[String(r.coop_id)] || []).push(r); });
         const ids = flocks.data.map(f => f.id);
         const dead = ids.length
           ? await fetchAll(() => client.from('mortality').select('flock_id, deaths').in('flock_id', ids))
@@ -4850,38 +4865,82 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         flash(msg, friendly(e), false);
       }
     } else {
-      flash(msg, 'Offline. Entries are saved on this phone. Recorded coops and lay % show when you are back online.', true);
+      flash(msg, 'Offline. Entries are saved on this phone. Saved coops and lay % show when you are back online.', true);
     }
+
+    const isAdmin = profile.role === 'admin';
+    const isManager = ['admin', 'manager'].includes(profile.role);
+    const today = todayISO();
 
     coops.forEach(c => {
       const key = String(c.id);
       const flockId = flockByCoop[c.id];
+      const rec = saved[key] || null;
+      const eggs = eggRows[key] || [];
+      const deathsHere = deathRows[key] || [];
+      const changeable = !!flockId && (!rec || isManager || (rec.entered_by === profile.id && date === today));
+      const status = !flockId ? 'Empty (no active flock)'
+        : !rec ? 'Ready'
+        : changeable ? 'Saved. You can add to it.'
+        : 'Already recorded';
+      const eggsSum = eggs.length ? eggs.reduce((s, e) => s + Number(e.total_eggs || 0), 0) : null;
+      const deathsSum = deathsHere.length ? deathsHere.reduce((s, d) => s + Number(d.deaths || 0), 0) : null;
+
       const tr = document.createElement('tr');
       tr.dataset.coop = key;
       tr.dataset.flock = flockId || '';
       tr.dataset.birds = birds[key] !== undefined ? birds[key] : '';
+      tr.dataset.dailyId = rec ? rec.id : '';
+      tr.dataset.changeable = changeable ? '1' : '0';
+      tr.dataset.eggCount = eggs.length;
+      tr.dataset.eggId = eggs.length === 1 ? eggs[0].id : '';
+      tr.dataset.eggsWas = eggsSum === null ? '' : String(eggsSum);
+      tr.dataset.deathCount = deathsHere.length;
+      tr.dataset.deathId = deathsHere.length === 1 ? deathsHere[0].id : '';
+      tr.dataset.deathsWas = deathsSum === null ? '' : String(deathsSum);
 
-      const status = !flockId ? 'Empty (no active flock)' : recorded.has(key) ? 'Already recorded' : 'Ready';
       const handler = roundHandlerSelect();
-      const eggs = roundNumber('total_eggs');
-      eggs.addEventListener('input', () => updateLay(tr));
+      handler.value = rec && rec.handler_id ? rec.handler_id : '';
+      const tempAm = roundNumber('temp_am_c');
+      tempAm.value = rec && rec.temp_am_c !== null ? rec.temp_am_c : '';
+      const tempPm = roundNumber('temp_pm_c');
+      tempPm.value = rec && rec.temp_pm_c !== null ? rec.temp_pm_c : '';
+      const feed = roundNumber('feed_kg');
+      feed.value = rec && rec.feed_kg !== null ? rec.feed_kg : '';
+      const feedType = roundFeedSelect();
+      feedType.value = rec && rec.feed_type ? rec.feed_type : '';
+      const water = roundNumber('water_l');
+      water.value = rec && rec.water_l !== null ? rec.water_l : '';
+      const deaths = roundNumber('deaths');
+      deaths.value = deathsSum === null ? '' : deathsSum;
       const notes = document.createElement('input');
       notes.type = 'text'; notes.name = 'notes';
+      notes.value = rec && rec.notes ? rec.notes : '';
 
       tr.appendChild(cell(c.code));
       tr.appendChild(cell(status));
-      [handler, roundNumber('temp_am_c'), roundNumber('temp_pm_c'), roundNumber('feed_kg'), roundFeedSelect(),
-        roundNumber('water_l'), eggs].forEach(el => {
+      [handler, tempAm, tempPm, feed, feedType, water].forEach(el => {
         const td = document.createElement('td'); td.appendChild(el); tr.appendChild(td);
       });
+      if (isAdmin) {
+        const eggBox = roundNumber('total_eggs');
+        eggBox.value = eggsSum === null ? '' : eggsSum;
+        eggBox.addEventListener('input', () => updateLay(tr));
+        const td = document.createElement('td'); td.appendChild(eggBox); tr.appendChild(td);
+      } else {
+        const td = document.createElement('td');
+        td.textContent = 'Admin';
+        td.className = 'muted';
+        tr.appendChild(td);
+      }
       const lay = document.createElement('td');
       lay.className = 'layPct'; lay.textContent = '—';
       tr.appendChild(lay);
-      [roundNumber('deaths'), notes].forEach(el => {
+      [deaths, notes].forEach(el => {
         const td = document.createElement('td'); td.appendChild(el); tr.appendChild(td);
       });
 
-      const locked = !flockId || recorded.has(key);
+      const locked = !changeable;
       tr.querySelectorAll('input, select').forEach(el => { el.disabled = locked; });
       if (locked) tr.style.opacity = '0.55';
       body.appendChild(tr);
@@ -4911,9 +4970,11 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     const date = $('#roundDate').value;
     if (!date) { flash(msg, 'Choose the date first.', false); return; }
     const now = new Date().toISOString();
-    const records = [];
+    const ops = [];
+    const problems = [];
     $$('#roundBody tr').forEach(tr => {
-      if (tr.querySelector('input[name="notes"]').disabled) return;
+      if (tr.dataset.changeable !== '1') return;
+      const code = tr.querySelector('td').textContent;
       const field = (name) => {
         const el = tr.querySelector('[name="' + name + '"]');
         return el && el.value !== '' ? el.value : null;
@@ -4921,41 +4982,61 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       const coopId = Number(tr.dataset.coop);
       const common = { record_date: date, coop_id: coopId, flock_id: tr.dataset.flock, entered_at: now };
       const handler = field('handler_id');
-      const notes = field('notes');
-      const dailyValues = [field('temp_am_c'), field('temp_pm_c'), field('feed_kg'), field('feed_type'), field('water_l'), handler, notes];
-      if (dailyValues.some(v => v !== null)) {
-        records.push(['daily_checks', {
-          ...common,
-          temp_am_c: numOrNull(field('temp_am_c')),
-          temp_pm_c: numOrNull(field('temp_pm_c')),
-          feed_kg: numOrNull(field('feed_kg')),
-          feed_type: field('feed_type'),
-          water_l: numOrNull(field('water_l')),
-          handler_id: handler,
-          notes
-        }]);
+      const daily = {
+        temp_am_c: numOrNull(field('temp_am_c')),
+        temp_pm_c: numOrNull(field('temp_pm_c')),
+        feed_kg: numOrNull(field('feed_kg')),
+        feed_type: field('feed_type'),
+        water_l: numOrNull(field('water_l')),
+        handler_id: handler,
+        notes: field('notes')
+      };
+      if (tr.dataset.dailyId) {
+        ops.push({ kind: 'update', table: 'daily_checks', id: tr.dataset.dailyId, payload: daily, label: code + ' daily check' });
+      } else if (Object.values(daily).some(v => v !== null)) {
+        ops.push({ kind: 'insert', table: 'daily_checks', payload: { ...common, ...daily }, label: code + ' daily check' });
       }
+
       const deaths = field('deaths');
-      if (deaths !== null) records.push(['mortality', { ...common, deaths: Number(deaths) }]);
+      const deathsWas = tr.dataset.deathsWas === '' ? null : Number(tr.dataset.deathsWas);
+      if (deaths !== null && Number(deaths) !== deathsWas) {
+        const count = Number(tr.dataset.deathCount);
+        if (count === 0) ops.push({ kind: 'insert', table: 'mortality', payload: { ...common, deaths: Number(deaths) }, label: code + ' deaths' });
+        else if (count === 1) ops.push({ kind: 'update', table: 'mortality', id: tr.dataset.deathId, payload: { deaths: Number(deaths) }, label: code + ' deaths' });
+        else problems.push(code + ': several death records for today. Correct them on the Corrections tab.');
+      }
+
       const eggs = field('total_eggs');
-      if (eggs !== null) {
+      const eggsWas = tr.dataset.eggsWas === '' ? null : Number(tr.dataset.eggsWas);
+      if (eggs !== null && Number(eggs) !== eggsWas) {
         const n = Number(eggs);
-        records.push(['egg_collections', {
-          ...common, total_eggs: n, full_crates: Math.floor(n / 30), loose_eggs: n % 30, collected_by: handler
-        }]);
+        const eggPayload = { total_eggs: n, full_crates: Math.floor(n / 30), loose_eggs: n % 30, collected_by: handler };
+        const count = Number(tr.dataset.eggCount);
+        if (count === 0) ops.push({ kind: 'insert', table: 'egg_collections', payload: { ...common, ...eggPayload }, label: code + ' eggs' });
+        else if (count === 1) ops.push({ kind: 'update', table: 'egg_collections', id: tr.dataset.eggId, payload: eggPayload, label: code + ' eggs' });
+        else problems.push(code + ': several egg records for today. Correct them on the Corrections tab.');
       }
     });
 
-    if (!records.length) { flash(msg, 'Nothing to save. Enter at least one value.', false); return; }
+    if (!ops.length && !problems.length) { flash(msg, 'Nothing to save. Enter at least one value.', false); return; }
+    if (ops.some(o => o.kind === 'update') && !navigator.onLine) {
+      flash(msg, 'Changing a saved record needs an internet connection.', false);
+      return;
+    }
 
     let saved = 0, queued = 0;
-    const errors = [];
-    for (const [table, payload] of records) {
-      const res = await saveRecord(table, payload);
-      const code = (coops.find(c => String(c.id) === String(payload.coop_id)) || {}).code || '';
-      if (!res.ok) errors.push(code + ' ' + (FORM_LABEL[table] || table) + ': ' + friendly(res.error));
-      else if (res.queued) queued++;
-      else saved++;
+    const errors = [...problems];
+    for (const op of ops) {
+      if (op.kind === 'insert') {
+        const res = await saveRecord(op.table, op.payload);
+        if (!res.ok) errors.push(op.label + ': ' + friendly(res.error));
+        else if (res.queued) queued++;
+        else saved++;
+      } else {
+        const { error } = await client.from(op.table).update(op.payload).eq('id', op.id);
+        if (error) errors.push(op.label + ': ' + friendly(error));
+        else saved++;
+      }
     }
     if (queued) updateSyncBar();
     await loadRound();
