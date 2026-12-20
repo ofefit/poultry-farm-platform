@@ -155,7 +155,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <button type="button" class="tb-trigger">Money and suppliers ▾</button>
       <div class="tb-menu hidden">
         <button role="tab" data-tab="money" aria-selected="false" data-finance-only class="hidden">Money</button>
-        <button role="tab" data-tab="expense" aria-selected="false" data-money-write class="hidden">Record an expense</button>
+        <button role="tab" data-tab="expense" aria-selected="false" data-finance-only class="hidden">Record an expense</button>
         <button role="tab" data-tab="suppliers" aria-selected="false" data-finance-only class="hidden">Suppliers</button>
         <button role="tab" data-tab="due" aria-selected="false" data-finance-only class="hidden">Payments due</button>
         <button role="tab" data-tab="accounts" aria-selected="false" data-finance-only class="hidden">Accounts</button>
@@ -631,6 +631,24 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <tbody id="coopStatusBody"></tbody>
       </table>
     </div>
+
+    <h2 style="margin-top:28px">Weight targets</h2>
+    <p class="muted">Target weight by age, from the breed guide. Weight alerts use these, and no alert shows until a target is set. Enter the age in days and the target in grams. Saving an age that already has a target replaces it.</p>
+    <form id="targetForm">
+      <div class="grid">
+        <label>Bird type<select name="bird_type" required><option value="broiler">Broiler</option><option value="layer">Layer</option></select></label>
+        <label>Age (days)<input type="number" min="0" step="1" name="age_days" required inputmode="numeric"></label>
+        <label>Target weight (g)<input type="number" min="1" step="0.1" name="target_g" required inputmode="decimal"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Save target</button></div>
+      <div class="msg" id="targetMsg"></div>
+    </form>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Bird type</th><th>Age (days)</th><th>Target (g)</th></tr></thead>
+        <tbody id="targetBody"></tbody>
+      </table>
+    </div>
   </section>
 
   <!-- Handlers (managers and admins) -->
@@ -770,12 +788,14 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         </table>
       </div>
 
-      <h2 style="margin-top:20px">Eggs</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Total</th><th>Crates</th><th>Loose</th><th>Cracked</th><th>Dirty</th><th>Small</th><th>Rejects</th><th></th></tr></thead>
-          <tbody id="corrEggBody"></tbody>
-        </table>
+      <div data-admin-only>
+        <h2 style="margin-top:20px">Eggs (administrator only)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Total</th><th>Crates</th><th>Loose</th><th>Cracked</th><th>Dirty</th><th>Small</th><th>Rejects</th><th></th></tr></thead>
+            <tbody id="corrEggBody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -1290,6 +1310,18 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <div class="actions"><button class="btn" type="submit">Add supplier</button></div>
         <div class="msg" id="supplierMsg"></div>
       </form>
+    </div>
+
+    <div id="approvalBox" class="hidden">
+      <h2 style="margin-top:28px">Expenses awaiting director approval</h2>
+      <p class="muted">Expenses of GHS 1,000 or more are held here until a director approves them. They already count in the costs. Nobody can approve an expense they entered.</p>
+      <div class="msg" id="approvalMsg"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th></th></tr></thead>
+          <tbody id="approvalBody"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -2363,6 +2395,74 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       body.appendChild(tr);
     });
   }
+
+  // ---------- Expense approval (directors and administrator) ----------
+  async function loadApprovals() {
+    const box = $('#approvalBox');
+    const body = $('#approvalBody');
+    const msg = $('#approvalMsg');
+    const canApprove = ['admin', 'director'].includes(profile.role);
+    box.classList.toggle('hidden', !canApprove);
+    body.innerHTML = '';
+    msg.className = 'msg';
+    if (!canApprove || !navigator.onLine) return;
+    const { data, error } = await client.from('expenses')
+      .select('id, expense_date, category, description, amount, entered_by')
+      .eq('approval_status', 'pending').order('expense_date', { ascending: false });
+    if (error) { flash(msg, friendly(error), false); return; }
+    if (!data.length) { emptyRow(body, 5, 'Nothing is waiting for approval.'); return; }
+    data.forEach(x => {
+      const tr = document.createElement('tr');
+      [x.expense_date, x.category, x.description, money(Number(x.amount))].forEach(v => tr.appendChild(cell(v)));
+      const td = document.createElement('td');
+      if (x.entered_by !== profile.id) td.appendChild(button('Approve', () => approveExpense(x.id)));
+      else td.appendChild(cell('Entered by you'));
+      tr.appendChild(td);
+      body.appendChild(tr);
+    });
+  }
+
+  async function approveExpense(id) {
+    const msg = $('#approvalMsg');
+    if (!navigator.onLine) { flash(msg, 'Approving needs an internet connection.', false); return; }
+    const { error } = await client.from('expenses')
+      .update({ approval_status: 'approved', approved_by: profile.id }).eq('id', id);
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Expense approved.', true);
+    loadApprovals();
+  }
+
+  // ---------- Weight targets (on the Flocks tab) ----------
+  async function loadTargets() {
+    const body = $('#targetBody');
+    body.innerHTML = '';
+    if (!navigator.onLine) return;
+    const { data, error } = await client.from('weight_targets')
+      .select('bird_type, age_days, target_g').order('bird_type').order('age_days');
+    if (error) { flash($('#targetMsg'), friendly(error), false); return; }
+    if (!data.length) { emptyRow(body, 3, 'No targets set yet. No weight alerts will show until they are.'); return; }
+    data.forEach(t => {
+      const tr = document.createElement('tr');
+      [t.bird_type, t.age_days, Number(t.target_g)].forEach(v => tr.appendChild(cell(v)));
+      body.appendChild(tr);
+    });
+  }
+
+  $('#targetForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const msg = $('#targetMsg');
+    if (!navigator.onLine) { flash(msg, 'Saving targets needs an internet connection.', false); return; }
+    const v = cleanPayload(form);
+    const { error } = await client.from('weight_targets').upsert(
+      { bird_type: v.bird_type, age_days: Number(v.age_days), target_g: Number(v.target_g) },
+      { onConflict: 'bird_type,age_days' });
+    if (error) { flash(msg, friendly(error), false); return; }
+    flash(msg, 'Target saved.', true);
+    form.elements.age_days.value = '';
+    form.elements.target_g.value = '';
+    loadTargets();
+  });
 
   // ---------- Vet visits (on the Medicine tab) ----------
   async function saveVetVisit(form, msg) {
@@ -6162,6 +6262,61 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         }
       });
 
+      // Weight against target (broilers and layers), using the latest weighing of each active flock.
+      const activeFlocks = await client.from('flocks')
+        .select('id, code, coop_id, bird_type, placed_on, placed_count').eq('status', 'active');
+      if (activeFlocks.error) throw activeFlocks.error;
+      const flockById = {};
+      activeFlocks.data.forEach(f => { flockById[f.id] = f; });
+      const targets = await client.from('weight_targets').select('bird_type, age_days, target_g');
+      const bw = await client.from('broiler_weighings').select('flock_id, weighed_on, birds_sampled, sample_kg')
+        .gte('weighed_on', shiftDate(today, -14));
+      const lw = await client.from('layer_weighings').select('flock_id, weighed_on, birds_sampled, sample_kg')
+        .gte('weighed_on', shiftDate(today, -14));
+      [['broiler', bw], ['layer', lw]].forEach(([type, res]) => {
+        const latest = {};
+        (res.data || []).forEach(w => {
+          const f = flockById[w.flock_id];
+          if (!f || f.bird_type !== type) return;
+          if (!latest[w.flock_id] || w.weighed_on > latest[w.flock_id].weighed_on) latest[w.flock_id] = w;
+        });
+        Object.values(latest).forEach(w => {
+          const f = flockById[w.flock_id];
+          const age = ageInDays(f.placed_on, w.weighed_on);
+          const avg = Number(w.sample_kg) * 1000 / Number(w.birds_sampled);
+          const near = (targets.data || []).filter(t => t.bird_type === type && Math.abs(t.age_days - age) <= 3)
+            .sort((a, b) => Math.abs(a.age_days - age) - Math.abs(b.age_days - age))[0];
+          if (near && avg < Number(near.target_g) * 0.95) {
+            add(f.code + ' (' + codeOf(f.coop_id) + ') weighed about ' + Math.round(avg) + ' g at ' + age + ' days; target about ' + Math.round(Number(near.target_g)) + ' g.');
+          }
+        });
+      });
+
+      // Lay rate: last 7 days against the 14 days before, per active layer flock.
+      // Uses the placed count, so it is an approximation.
+      const layEggs = await fetchAll(() => client.from('egg_collections').select('record_date, coop_id, total_eggs')
+        .gte('record_date', shiftDate(today, -21)));
+      activeFlocks.data.filter(f => f.bird_type === 'layer' && Number(f.placed_count) > 0).forEach(f => {
+        const rows = layEggs.filter(x => String(x.coop_id) === String(f.coop_id));
+        const recent = rows.filter(x => x.record_date > shiftDate(today, -8));
+        const prior = rows.filter(x => x.record_date <= shiftDate(today, -8) && x.record_date > shiftDate(today, -22));
+        if (new Set(recent.map(x => x.record_date)).size < 5) return;
+        const birds = Number(f.placed_count);
+        const rateNow = sumOf(recent, 'total_eggs') / (7 * birds);
+        const ratePrior = sumOf(prior, 'total_eggs') / (14 * birds);
+        if (ratePrior > 0 && rateNow < ratePrior - 0.05) {
+          add(f.code + ' (' + codeOf(f.coop_id) + ') lay rate about ' + Math.round(rateNow * 100) + '% over the last 7 days, down from about ' + Math.round(ratePrior * 100) + '% in the 14 days before.');
+        }
+      });
+
+      // Expenses waiting for a director (shown to directors and the administrator).
+      if (['admin', 'director'].includes(profile.role)) {
+        const pending = await client.from('expenses').select('id').eq('approval_status', 'pending');
+        if (!pending.error && pending.data.length) {
+          add(pending.data.length + ' expense(s) of GHS 1,000 or more are waiting for director approval.');
+        }
+      }
+
       // Vet visits: report still not received after 7 days, follow-up due within 7 days.
       const vetOpen = await client.from('vet_visits')
         .select('clinic_name, visit_on, report_received, follow_up_on, follow_up_done')
@@ -6536,10 +6691,13 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 
       const soldBirds = inMonth.filter(l => l.products.kind === 'broiler')
         .reduce((s, l) => s + Number(l.quantity || 0), 0);
+      const profit = salesTotal - costs.reduce((s, c) => s + c.amount, 0);
       const unitRows = [
         { cells: ['Cost per egg', eventSafe(eggTotal, layerCost / eggTotal)] },
+        { cells: ['Cost per layer hen (for the month)', layerBirds ? money(round2(layerCost / layerBirds)) : '—'] },
         { cells: ['Cost per broiler sold', eventSafe(soldBirds, broilerCost / soldBirds)] },
-        { cells: ['Gross margin (invoiced less costs)', money(round2(salesTotal - costs.reduce((s, c) => s + c.amount, 0)))] }
+        { bold: true, cells: ['Profit (invoiced less costs)', money(round2(profit))] },
+        { cells: ['Profit margin', salesTotal ? (Math.round(profit / salesTotal * 1000) / 10) + '%' : '—'] }
       ];
       out.appendChild(reportTable('Unit costs', ['Measure', 'Value'], unitRows));
     } catch (e) {
@@ -7131,6 +7289,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       if (tab === 'medicine' && ['admin', 'accountant'].includes(profile.role)) loadMoneyRefs();
       if (tab === 'money') { loadMoneyRefs(); loadMoney(); }
       if (tab === 'accounts' || tab === 'expense') loadMoneyRefs();
+      if (tab === 'expense') loadApprovals();
+      if (tab === 'flocks') loadTargets();
       if (tab === 'users') loadStaff();
       if (tab === 'count') loadCountTab();
       if (tab === 'broilers') loadBroilers();
