@@ -1645,6 +1645,27 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
         <div class="msg" id="acctMsg"></div>
       </form>
 
+      <div data-admin-only>
+        <h2 style="margin-top:20px">Edit an account (administrator only)</h2>
+        <p class="muted">Correct an account's name, type, opening balance or opening date, or hide an account. Changing the opening balance changes every balance that follows it, so only do this at setup or after checking against the statement. Changes are logged.</p>
+        <form id="acctEditForm">
+          <label>Account<select id="acctEditSelect" required></select></label>
+          <div class="grid" style="margin-top:12px">
+            <label>Name<input type="text" name="name" required></label>
+            <label>Type<select name="kind" required>
+              <option value="cash">Cash</option><option value="bank">Bank</option><option value="momo">Mobile money</option><option value="petty_cash">Petty cash</option>
+            </select></label>
+            <label>Opening balance (GH₵)<input type="number" step="0.01" name="opening_balance" inputmode="decimal" required></label>
+            <label>Opening date<input type="date" name="opening_date" required></label>
+            <label>Shown in lists<select name="active">
+              <option value="true">Yes</option><option value="false">No (hidden)</option>
+            </select></label>
+          </div>
+          <div class="actions"><button class="btn" type="submit">Save changes</button></div>
+          <div class="msg" id="acctEditMsg"></div>
+        </form>
+      </div>
+
       <h2 style="margin-top:20px">Import a bank or mobile money statement</h2>
       <p class="muted">Paste one line per transaction in this order: date, reference, description, amount. Dates can be YYYY-MM-DD or DD/MM/YYYY. Money in is positive. Lines already imported are skipped.</p>
       <form id="stmtForm">
@@ -4174,6 +4195,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       balBody.appendChild(tr);
     });
     loadTransfers();
+    loadAccountEditor();
 
     const taken = new Set(used.data.map(x => x.matched_payment_id));
     const free = pays.data.filter(p => !taken.has(p.id));
@@ -4236,6 +4258,53 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     form.reset();
     form.elements.opening_date.value = todayISO();
     await loadFinance();
+    flash(msg, 'Account saved.', true);
+  });
+
+  // Edit an account (administrator only; the database enforces this too).
+  let accountEditRows = [];
+
+  function fillAccountEditor() {
+    const a = accountEditRows.find(r => String(r.id) === $('#acctEditSelect').value);
+    if (!a) return;
+    const f = $('#acctEditForm').elements;
+    f.name.value = a.name;
+    f.kind.value = a.kind;
+    f.opening_balance.value = a.opening_balance;
+    f.opening_date.value = a.opening_date;
+    f.active.value = String(a.active);
+  }
+
+  async function loadAccountEditor() {
+    const { data, error } = await client.from('accounts')
+      .select('id, name, kind, opening_balance, opening_date, active').order('name');
+    if (error) return; // not the administrator: the section stays empty
+    accountEditRows = data || [];
+    const sel = $('#acctEditSelect');
+    const keep = sel.value;
+    sel.innerHTML = '';
+    accountEditRows.forEach(a => sel.add(new Option(a.name + (a.active ? '' : ' (hidden)'), String(a.id))));
+    if (keep && accountEditRows.some(a => String(a.id) === keep)) sel.value = keep;
+    fillAccountEditor();
+  }
+
+  $('#acctEditSelect').addEventListener('change', fillAccountEditor);
+
+  $('#acctEditForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('#acctEditMsg');
+    if (!navigator.onLine) { flash(msg, 'Editing needs an internet connection.', false); return; }
+    const v = cleanPayload(e.target);
+    const { data, error } = await client.from('accounts').update({
+      name: v.name,
+      kind: v.kind,
+      opening_balance: round2(Number(v.opening_balance || 0)),
+      opening_date: v.opening_date,
+      active: v.active === 'true'
+    }).eq('id', $('#acctEditSelect').value).select('id');
+    if (error) { flash(msg, friendly(error), false); return; }
+    if (!data || !data.length) { flash(msg, 'Not saved. Only the administrator can change accounts.', false); return; }
+    await loadAccounts();
     flash(msg, 'Account saved.', true);
   });
 
