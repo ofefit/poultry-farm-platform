@@ -1,0 +1,38 @@
+name: Daily farm oversight
+
+# Runs every morning at 05:30 UTC (the farm is on UTC+0, so 05:30 local time).
+# Read-only: the check signs in with the auditor login and changes nothing.
+on:
+  schedule:
+    - cron: '30 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install check dependencies
+        working-directory: scripts/oversight
+        run: npm install --no-audit --no-fund
+
+      - name: Run the daily check and send the report
+        working-directory: scripts/oversight
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          AUDITOR_EMAIL: ${{ secrets.AUDITOR_EMAIL }}
+          AUDITOR_PASSWORD: ${{ secrets.AUDITOR_PASSWORD }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          REPORT_TO: ${{ secrets.REPORT_TO }}
+        run: node check.mjs
